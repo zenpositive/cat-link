@@ -6,12 +6,12 @@ Lets a friend play a game on your PC from theirs, over the internet. You pick th
 - No open ports, no account and nothing to install. [VDO.Ninja](https://vdo.ninja) introduces the two PCs, then picture, sound and controls go straight between them. If your networks refuse a direct line, VDO.Ninja's relay passes everything on, which adds delay.
 - An invite doesn't let anyone in by itself. You see who's asking and choose play, watch or no. Everything between the PCs is encrypted, and every share gets a new password.
 - Keyboard, mouse and controller work. Ctrl+Shift+F9 switches who plays without leaving the game.
-- Up to 1440p and 120 fps, built for low delay.
+- 720p to 4K at 30, 60, 120 or unlimited fps, built for low delay.
 - Updates when you click Update, and only if the download matches its published SHA-256.
 
 ## Get it
 
-1. You both download `Cat-Link.exe` from the [latest release](https://github.com/zenpositive/cat-link/releases/latest) and open it.
+1. You both download the app from the [latest release](https://github.com/zenpositive/cat-link/releases/latest) and open it.
 2. You pick the game, share it and send the invite.
 3. Your friend chooses Play and pastes it.
 
