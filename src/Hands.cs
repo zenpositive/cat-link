@@ -50,7 +50,7 @@ namespace CatLink
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr LoadLibraryW(string name);
         [DllImport("kernel32.dll", CharSet = CharSet.Ansi, ExactSpelling = true)] static extern IntPtr GetProcAddress(IntPtr module, string name);
 
-        const double Gap = 2;
+        const double Gap = 2, Settling = 8;
         static readonly string[] Bits = { "Up", "Down", "Left", "Right", "Start", "Back", "LS", "RS", "LB", "RB", null, null, "A", "B", "X", "Y" };
 
         readonly Reins reins;
@@ -66,7 +66,7 @@ namespace CatLink
         readonly int header = IntPtr.Size == 8 ? 24 : 16;
         IntPtr hook, window, raw;
         ReadPad readPad;
-        double sentAt, againAt, again = 8, padsAt, searchAt;
+        double sentAt, againAt, again = 8, padsAt, searchAt, movedAt = -1000;
         volatile bool over, holding, whole, useKeys, useMouse, usePads, relative;
         bool wasHolding;
         int lastX, lastY;
@@ -148,7 +148,10 @@ namespace CatLink
                     else if (!relative) Look();
                 }
                 if (now && usePads) Poll();
+                bool settling = now && !relative && Now - movedAt < Settling;
+                if (settling) Look();
                 wait = Flush();
+                if (settling) wait = Math.Min(wait, 1);
             }
             if (hook != IntPtr.Zero) UnhookWindowsHookEx(hook);
             mouse.Flags = 1;
@@ -240,9 +243,10 @@ namespace CatLink
             if (dx != 0 || dy != 0)
             {
                 reins.Slide(dx, dy);
-                if (!relative) Look();
+                movedAt = Now;
             }
             if (clicks == 0) return;
+            if (movedAt > Now - 1 && !relative) Arrive();
             Click(clicks, 0x01, 0x02, 0);
             Click(clicks, 0x04, 0x08, 2);
             Click(clicks, 0x10, 0x20, 1);
@@ -259,9 +263,21 @@ namespace CatLink
             {
                 int x = -1, y = -1;
                 if (!relative && !Aim(out x, out y)) return;
+                if (!relative) reins.Point(x, y);
                 if (buttons.Add(which)) reins.Add("b:" + which + ":" + x + ":" + y);
             }
             if ((clicks & up) != 0 && buttons.Remove(which)) reins.Add("n:" + which);
+        }
+
+        static void Arrive()
+        {
+            Native.Point was, now;
+            Native.GetCursorPos(out was);
+            for (int i = 0; i < 60; i++)
+            {
+                Thread.SpinWait(60);
+                if (!Native.GetCursorPos(out now) || now.X != was.X || now.Y != was.Y) return;
+            }
         }
 
         bool Inside()

@@ -253,6 +253,7 @@
     const puts = made - (now.made || 0);
     now.made = made;
     now.old = v;
+    if (!span) return;
     const back = one("remote-inbound-rtp", "video"), common = {
       codec: (all.get(v.codecId) || { mimeType: "video/none" }).mimeType.slice(6).toUpperCase(), size: (v.frameWidth || 0) + "x" + (v.frameHeight || 0),
       way: here && there ? (here.candidateType === "relay" || there.candidateType === "relay" ? "relay" : "direct") : "none", here: candidate(here), there: candidate(there),

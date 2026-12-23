@@ -29,7 +29,7 @@ namespace CatLink
         byte[] resumeKey;
         bool everything, away, free, focused, pictured, hidden, over, saidAbout;
         int mode, ping, proofs, wrong, tries, ticks;
-        long since, heard, greeted, hideAt, proofAt, lostAt, movedAt;
+        long since, heard, greeted, hideAt, proofAt, lostAt, movedAt, far;
         Dictionary<string, string> stats = new Dictionary<string, string>();
         Way way;
 
@@ -132,13 +132,18 @@ namespace CatLink
                     if (a.Length != 3) return;
                     Mention("picture: " + Log.Plain(a[1] + "x" + a[2], 20));
                     pictured = true;
+                    far = 0;
                     proofs = wrong = 0;
                     proofAt = Now + 1500;
                     Update();
                     break;
                 case "stats":
                     stats = Stats.Read(a);
-                    if (ticks % 100 < 20) Say("far " + Codec.Text64(message.Substring(6)));
+                    if (Now - far >= 4500)
+                    {
+                        far = Now;
+                        Say("far " + Codec.Text64(message.Substring(6)));
+                    }
                     if (scene == "free" || scene == "aside" || scene == "away") Bar();
                     break;
                 case "seen":

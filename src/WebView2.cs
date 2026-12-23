@@ -203,6 +203,19 @@ namespace CatLink
         [PreserveSig] int ProcessFailedKind(out int p0);
     }
 
+    [ComImport, Guid("2fde08a8-1e9a-4766-8c05-95a9ceb9d1c5"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface ICoreWebView2EnvironmentOptions
+    {
+        [PreserveSig] int AdditionalBrowserArguments(out IntPtr p0);
+        [PreserveSig] int SetAdditionalBrowserArguments([MarshalAs(UnmanagedType.LPWStr)] string p0);
+        [PreserveSig] int Language(out IntPtr p0);
+        [PreserveSig] int SetLanguage([MarshalAs(UnmanagedType.LPWStr)] string p0);
+        [PreserveSig] int TargetCompatibleBrowserVersion(out IntPtr p0);
+        [PreserveSig] int SetTargetCompatibleBrowserVersion([MarshalAs(UnmanagedType.LPWStr)] string p0);
+        [PreserveSig] int AllowSingleSignOnUsingOSPrimaryAccount(out int p0);
+        [PreserveSig] int SetAllowSingleSignOnUsingOSPrimaryAccount(int p0);
+    }
+
     [ComImport, Guid("4e8a3389-c9d8-4bd2-b6b5-124fee6cc14d"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     interface ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler
     {

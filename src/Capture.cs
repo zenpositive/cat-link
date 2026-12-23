@@ -64,16 +64,31 @@ namespace CatLink
         static readonly Guid askId = new Guid("743ed370-06ec-5040-a58a-901f0f757095");
         static readonly Guid asyncId = new Guid("00000036-0000-0000-c000-000000000046");
 
-        static void AskForNoBorder()
+        static string edging;
+
+        static void NoFrame(IntPtr session)
+        {
+            int answer = AskForNoBorder(), hr = 0;
+            IntPtr s = Com.TryAs(session, borderId);
+            string now = "always drawn by this Windows version";
+            if (s != IntPtr.Zero) hr = Com.Method<Com.Flag>(s, 7)(s, 0);
+            if (s != IntPtr.Zero) now = hr < 0 ? "stays, 0x" + hr.ToString("X8") : answer == 4 ? "off" : "stays, the privacy settings of this PC say no (" + answer + ")";
+            Com.Free(ref s);
+            if (now != edging) Log.Say("capture: Windows' yellow frame: " + (edging = now));
+        }
+
+        static int AskForNoBorder()
         {
             IntPtr asker = IntPtr.Zero, operation = IntPtr.Zero, info = IntPtr.Zero;
+            int answer = -1;
             try
             {
                 asker = Factory("Windows.Graphics.Capture.GraphicsCaptureAccess", askId, "border");
-                if (Com.Method<Ask>(asker, 6)(asker, 0, out operation) < 0) return;
+                if (Com.Method<Ask>(asker, 6)(asker, 0, out operation) < 0) return answer;
                 info = Com.TryAs(operation, asyncId);
                 int status = 0;
-                for (int i = 0; info != IntPtr.Zero && i < 30 && Com.Method<ReadStatus>(info, 7)(info, out status) >= 0 && status == 0; i++) Thread.Sleep(10);
+                for (int i = 0; info != IntPtr.Zero && i < 60 && Com.Method<ReadStatus>(info, 7)(info, out status) >= 0 && status == 0; i++) Thread.Sleep(5);
+                if (status == 1) Com.Method<ReadStatus>(operation, 8)(operation, out answer);
             }
             catch (Refused) { }
             finally
@@ -82,6 +97,7 @@ namespace CatLink
                 Com.Free(ref operation);
                 Com.Free(ref asker);
             }
+            return answer;
         }
 
         static IntPtr Factory(string name, Guid id, string step)
@@ -120,8 +136,7 @@ namespace CatLink
                 IntPtr pace = Com.TryAs(session, paceId);
                 if (pace != IntPtr.Zero) Com.Method<SetPace>(pace, 7)(pace, 40000);
                 Com.Free(ref pace);
-                AskForNoBorder();
-                Turn(session, borderId, 7);
+                NoFrame(session);
                 Com.Need(Com.Method<Com.Plain>(session, 6)(session), "capture start");
             }
             finally

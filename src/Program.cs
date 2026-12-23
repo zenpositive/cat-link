@@ -7,16 +7,16 @@ using System.Windows;
 
 [assembly: AssemblyTitle("Cat Link")]
 [assembly: AssemblyProduct("Cat Link")]
-[assembly: AssemblyVersion("2.0.0.0")]
-[assembly: AssemblyFileVersion("2.0.0.0")]
-[assembly: AssemblyInformationalVersion("2.0.0")]
+[assembly: AssemblyVersion("2.1.0.0")]
+[assembly: AssemblyFileVersion("2.1.0.0")]
+[assembly: AssemblyInformationalVersion("2.1.0")]
 [assembly: TargetFramework(".NETFramework,Version=v4.8", FrameworkDisplayName = ".NET Framework 4.8")]
 
 namespace CatLink
 {
     static class Program
     {
-        public const string Version = "2.0.0";
+        public const string Version = "2.1.0";
         public static int ShowMessage;
         static int crashed;
 
@@ -31,6 +31,11 @@ namespace CatLink
         static int Main(string[] args)
         {
             bool first;
+            if (args.Length > 0 && args[0] == "--crashed")
+            {
+                Native.MessageBoxW(IntPtr.Zero, "Cat Link ran into a problem and closed. The reason is in \u201CCat Link error.txt\u201D, next to the app.", "Cat Link", 0x10040);
+                return 1;
+            }
             using (Mutex one = new Mutex(true, "Cat Link single window", out first))
             {
                 ShowMessage = (int)Native.RegisterWindowMessageW("Cat Link show");
@@ -45,7 +50,7 @@ namespace CatLink
                 AppDomain.CurrentDomain.UnhandledException += delegate (object sender, UnhandledExceptionEventArgs e) { Crash(e.ExceptionObject as Exception); };
                 if (!Leash.Hold())
                 {
-                    MessageBox.Show("Windows wouldn\u2019t let Cat Link guarantee a clean shutdown, so it didn\u2019t start. Restart the PC and try again.", "Cat Link");
+                    Native.MessageBoxW(IntPtr.Zero, "Windows wouldn\u2019t let Cat Link guarantee a clean shutdown, so it didn\u2019t start. Restart the PC and try again.", "Cat Link", 0x10040);
                     return 1;
                 }
                 Log.Begin("Cat Link " + Version + ", Windows " + Environment.OSVersion.Version);
@@ -85,6 +90,8 @@ namespace CatLink
             try { File.WriteAllText(Note("Cat Link error.txt"), DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "\r\n" + e); }
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
+            try { Leash.StartFree(Assembly.GetExecutingAssembly().Location, "--crashed"); }
+            catch (System.ComponentModel.Win32Exception) { }
             Leash.EndEverything();
             Environment.FailFast("Cat Link stopped", e);
         }

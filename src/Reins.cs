@@ -111,13 +111,16 @@ namespace CatLink
             y = ny;
             known = true;
             move(Math.Max(-8000, Math.Min(8000, dx)), Math.Max(-8000, Math.Min(8000, dy)), px, py);
+            bool acted = false;
             for (int i = 6; i < a.Length; i++)
             {
                 int id = first + i - 6;
                 if (id <= last) continue;
                 last = id;
+                acted = true;
                 act(a[i].Split(':'));
             }
+            if (acted) move(0, 0, px, py);
             return true;
         }
     }

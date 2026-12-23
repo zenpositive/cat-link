@@ -11,6 +11,22 @@ using Microsoft.Win32;
 namespace CatLink
 {
     [ComVisible(true)]
+    sealed class WvOptions : ICoreWebView2EnvironmentOptions
+    {
+        const int NotForYou = unchecked((int)0x80070005);
+        readonly string switches;
+        public WvOptions(string switches) { this.switches = switches; }
+        public int AdditionalBrowserArguments(out IntPtr v) { v = Marshal.StringToCoTaskMemUni(switches); return 0; }
+        public int SetAdditionalBrowserArguments(string v) { return NotForYou; }
+        public int Language(out IntPtr v) { v = IntPtr.Zero; return 0; }
+        public int SetLanguage(string v) { return NotForYou; }
+        public int TargetCompatibleBrowserVersion(out IntPtr v) { v = Marshal.StringToCoTaskMemUni("115.0.1901.177"); return 0; }
+        public int SetTargetCompatibleBrowserVersion(string v) { return NotForYou; }
+        public int AllowSingleSignOnUsingOSPrimaryAccount(out int v) { v = 0; return 0; }
+        public int SetAllowSingleSignOnUsingOSPrimaryAccount(int v) { return NotForYou; }
+    }
+
+    [ComVisible(true)]
     sealed class WvEnvironmentDone : ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler
     {
         readonly Action<int, ICoreWebView2Environment> then;
@@ -109,8 +125,8 @@ namespace CatLink
         public const string Host = "https://catlink.invalid/";
         const string Common = "--autoplay-policy=no-user-gesture-required --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-background-timer-throttling --disable-features=WebRtcHideLocalIpsWithMdns,CalculateNativeWinOcclusion ";
         public const string Sending = Common + "--force-fieldtrials=WebRTC-ForceSendPlayoutDelay/min_ms:0,max_ms:0/";
-        const string Seen = Common + "--disable_direct_composition_video_overlays --disable-accelerated-video-decode ";
-        public static readonly string[] Watching = { Seen + "--disable-frame-rate-limit", Seen + "--disable-direct-composition", Seen + "--disable-gpu" };
+        const string Seen = Common + "--disable_direct_composition_video_overlays --disable-accelerated-video-decode";
+        public static readonly string[] Watching = { Seen, Seen + " --disable-direct-composition", Seen + " --disable-gpu" };
         const string Vdo = "https://vdo.ninja/";
 
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern IntPtr LoadLibraryW(string path);
@@ -130,6 +146,7 @@ namespace CatLink
         int width = 320, height = 180, left, top;
         IntPtr room;
         CreateEnvironment create;
+        System.Diagnostics.Stopwatch asked;
 
         public readonly string Folder = Path.Combine(Path.GetTempPath(), "CatLink-" + Guid.NewGuid().ToString("N").Substring(0, 12));
         public bool Ready;
@@ -169,19 +186,23 @@ namespace CatLink
 
         public void Open()
         {
+            asked = System.Diagnostics.Stopwatch.StartNew();
             string dll = FindRuntime();
             if (dll == null) { Fail("Microsoft Edge\u2019s WebView2 isn\u2019t on this PC. Install or repair Edge, then try again."); return; }
-            foreach (string name in new string[] { "PIPE_FOR_SCRIPT_DEBUGGER", "BROWSER_EXECUTABLE_FOLDER", "USER_DATA_FOLDER" }) SetEnvironmentVariableW("WEBVIEW2_" + name, "");
+            foreach (string name in new string[] { "PIPE_FOR_SCRIPT_DEBUGGER", "BROWSER_EXECUTABLE_FOLDER", "USER_DATA_FOLDER", "ADDITIONAL_BROWSER_ARGUMENTS" }) SetEnvironmentVariableW("WEBVIEW2_" + name, "");
             SetEnvironmentVariableW("WEBVIEW2_RELEASE_CHANNEL_PREFERENCE", "0");
-            SetEnvironmentVariableW("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", switches);
             IntPtr module = LoadLibraryW(dll);
             IntPtr entry = module == IntPtr.Zero ? IntPtr.Zero : GetProcAddress(module, "CreateWebViewEnvironmentWithOptionsInternal");
             if (entry == IntPtr.Zero) { Fail("This version of WebView2 can\u2019t be used. Update Microsoft Edge."); return; }
             create = (CreateEnvironment)Marshal.GetDelegateForFunctionPointer(entry, typeof(CreateEnvironment));
             Directory.CreateDirectory(Folder);
             WvEnvironmentDone done = new WvEnvironmentDone(OnEnvironment);
+            WvOptions options = new WvOptions(switches);
             hold.Add(done);
-            int hr = create(1, 0, Folder, IntPtr.Zero, done);
+            hold.Add(options);
+            IntPtr wishes = Marshal.GetComInterfaceForObject(options, typeof(ICoreWebView2EnvironmentOptions));
+            int hr = create(1, 0, Folder, wishes, done);
+            Marshal.Release(wishes);
             if (hr < 0) Fail("The browser part refused to start (0x" + hr.ToString("X8") + ").");
         }
 
@@ -292,7 +313,13 @@ namespace CatLink
 
         void Heard(string text)
         {
-            if (text == "ready") { Ready = true; if (Opened != null) Opened(); return; }
+            if (text == "ready")
+            {
+                Log.Say("browser: ready after " + asked.ElapsedMilliseconds + " ms");
+                Ready = true;
+                if (Opened != null) Opened();
+                return;
+            }
             Said(text);
         }
 

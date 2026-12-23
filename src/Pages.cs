@@ -663,43 +663,57 @@ namespace CatLink
         }
     }
 
-    sealed class Wait : Border
+    sealed class Steps : Grid
     {
-        readonly TranslateTransform at = new TranslateTransform();
+        const double Bit = 48;
+        readonly Border[] parts = new Border[3];
         readonly Border bit = new Border();
-        bool busy;
+        readonly TranslateTransform at = new TranslateTransform();
+        int now = -1;
 
-        public Wait()
+        public Steps()
         {
-            Height = 4;
-            CornerRadius = new CornerRadius(2);
-            Background = Ui.Paint("Panel");
-            ClipToBounds = true;
+            for (int i = 0; i < parts.Length; i++)
+            {
+                if (i > 0) Ui.Column(this, new GridLength(8));
+                Ui.Column(this, new GridLength(1, GridUnitType.Star));
+                Border b = parts[i] = new Border();
+                b.Height = 4;
+                b.CornerRadius = new CornerRadius(2);
+                b.ClipToBounds = true;
+                Grid.SetColumn(b, i * 2);
+                Children.Add(b);
+            }
             bit.Background = Ui.Paint("Leaf");
             bit.CornerRadius = new CornerRadius(2);
             bit.HorizontalAlignment = HorizontalAlignment.Left;
             bit.RenderTransform = at;
-            bit.Width = 96;
-            Child = bit;
-            SizeChanged += delegate { if (busy) Run(); };
+            bit.Width = Bit;
+            parts[0].SizeChanged += delegate { if (now >= 0) Run(); };
         }
 
-        public bool Busy
+        public int Now
         {
             set
             {
-                if (busy == value) return;
-                busy = value;
-                Visibility = value ? Visibility.Visible : Visibility.Hidden;
-                if (value) Run();
-                else at.BeginAnimation(TranslateTransform.XProperty, null);
+                if (now == value) return;
+                now = value;
+                Visibility = now < 0 ? Visibility.Hidden : Visibility.Visible;
+                at.BeginAnimation(TranslateTransform.XProperty, null);
+                for (int i = 0; i < parts.Length; i++)
+                {
+                    parts[i].Child = null;
+                    parts[i].Background = Ui.Paint(i < now ? "Leaf" : i == now && Motion.Calm ? "HalfLeaf" : "Front");
+                }
+                if (now >= 0) Run();
             }
         }
 
         void Run()
         {
-            if (Motion.Calm || ActualWidth <= 0) return;
-            DoubleAnimation a = new DoubleAnimation(-96, ActualWidth, TimeSpan.FromSeconds(1.6));
+            if (Motion.Calm || parts[now].ActualWidth <= 0) return;
+            parts[now].Child = bit;
+            DoubleAnimation a = new DoubleAnimation(-Bit, parts[now].ActualWidth, TimeSpan.FromSeconds(1.2));
             SineEase e = new SineEase();
             e.EasingMode = EasingMode.EaseInOut;
             a.EasingFunction = e;
@@ -712,14 +726,14 @@ namespace CatLink
     sealed class JoinPage : Page
     {
         readonly TextBlock title = Ui.Title(""), text = Ui.Text("");
-        readonly Wait wait = new Wait();
+        readonly Steps steps = new Steps();
         readonly Button back, leave;
 
         public JoinPage(MainWindow home)
         {
             Add(new Even(title), 0);
             Add(text, 8);
-            Add(wait, 24);
+            Add(steps, 24);
             back = Add(Ui.Push("MainPush", "Back to the game", "pad", home.BackToGame), 24);
             Space();
             leave = Add(Ui.Push("Quiet", "Cancel", null, home.LeaveGame), 32);
@@ -729,7 +743,7 @@ namespace CatLink
         {
             title.Text = Ui.Tidy(head);
             text.Text = Ui.Tidy(detail);
-            wait.Busy = way != Way.In;
+            steps.Now = way == Way.In ? -1 : way == Way.Asking ? 2 : way == Way.Opening ? 0 : 1;
             back.Visibility = way == Way.In ? Visibility.Visible : Visibility.Hidden;
             Ui.Label(leave, way == Way.In || way == Way.Lost ? "Leave the game" : "Cancel", null);
         }

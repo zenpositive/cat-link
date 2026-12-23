@@ -21,7 +21,9 @@ namespace CatLink
 
         static ResourceDictionary Load()
         {
-            using (Stream s = Assembly.GetExecutingAssembly().GetManifestResourceStream("theme.xaml")) return (ResourceDictionary)XamlReader.Load(s);
+            string all;
+            using (StreamReader s = new StreamReader(Assembly.GetExecutingAssembly().GetManifestResourceStream("theme.xaml"))) all = s.ReadToEnd();
+            return (ResourceDictionary)XamlReader.Parse(Motion.Calm ? all.Replace("x:Key=\"PushShape\"", "x:Key=\"PushMoves\"").Replace("x:Key=\"PushStill\"", "x:Key=\"PushShape\"") : all);
         }
 
         public static byte[] HeadingFont()
@@ -57,19 +59,17 @@ namespace CatLink
             return t;
         }
 
-        public static TextBlock Title(string s)
+        static TextBlock Heading(string s, double size, double line)
         {
-            TextBlock t = Block(s, 36, 1.1, Display, "Ink");
+            TextBlock t = Block(s, size, line, Display, "Ink");
             t.FontWeight = FontWeights.Bold;
+            Edges(t, "SmoothText");
             return t;
         }
 
-        public static TextBlock Head(string s)
-        {
-            TextBlock t = Block(s, 24, 1.3, Display, "Ink");
-            t.FontWeight = FontWeights.Bold;
-            return t;
-        }
+        public static TextBlock Title(string s) { return Heading(s, 36, 1.1); }
+
+        public static TextBlock Head(string s) { return Heading(s, 24, 1.3); }
 
         public static TextBlock Text(string s) { return Block(s, 16, 1.6, Plain, "Soft"); }
 
@@ -159,7 +159,9 @@ namespace CatLink
             t.Start();
         }
 
-        public static void Crisp(DependencyObject e, double scale) { TextOptions.SetTextFormattingMode(e, scale < 1.4 ? TextFormattingMode.Display : TextFormattingMode.Ideal); }
+        public static void Edges(DependencyObject e, string how) { e.SetValue(TextOptions.TextFormattingModeProperty, ((DependencyObject)Theme[how]).GetValue(TextOptions.TextFormattingModeProperty)); }
+
+        public static void Crisp(DependencyObject e, double scale) { Edges(e, scale < 1.4 ? "SharpText" : "SmoothText"); }
 
         public static void Tip(FrameworkElement e, string text) { Tip(e, text, 8); }
 
@@ -250,6 +252,7 @@ namespace CatLink
             words.FontSize = size;
             words.FontFamily = family;
             words.FontWeight = weight;
+            if (family == Ui.Display) Ui.Edges(words, "SmoothText");
             Typeface t = new Typeface(family, FontStyles.Normal, weight, FontStretches.Normal);
             shift.Y = Math.Round((family.LineSpacing / 2 - family.Baseline + t.CapsHeight / 2) * size);
             return this;
