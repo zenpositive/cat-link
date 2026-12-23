@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
@@ -124,7 +125,7 @@ namespace CatLink
     {
         public const string Host = "https://catlink.invalid/";
         const string Common = "--autoplay-policy=no-user-gesture-required --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-background-timer-throttling --disable-features=WebRtcHideLocalIpsWithMdns,CalculateNativeWinOcclusion ";
-        public const string Sending = Common + "--force-fieldtrials=WebRTC-ForceSendPlayoutDelay/min_ms:0,max_ms:0/";
+        public const string Sending = Common + "--force-fieldtrials=WebRTC-ForceSendPlayoutDelay/min_ms:0,max_ms:0/WebRTC-VideoRateControl/alr_probing:true,pacing_factor:2.5/WebRTC-Bwe-ProbingConfiguration/alr_interval:2s,skip_if_est_larger_than_fraction_of_max:0.4/";
         const string Seen = Common + "--disable_direct_composition_video_overlays --disable-accelerated-video-decode";
         public static readonly string[] Watching = { Seen, Seen + " --disable-direct-composition", Seen + " --disable-gpu" };
         const string Vdo = "https://vdo.ninja/";
@@ -396,7 +397,7 @@ namespace CatLink
             if (closed) return;
             closed = true;
             Ready = false;
-            IntPtr process = browser == 0 ? IntPtr.Zero : Native.OpenProcess(0x00100000, false, browser);
+            IntPtr process = browser == 0 ? IntPtr.Zero : Native.OpenProcess(0x00100001, false, browser);
             CloseRoom();
             if (controller != null) controller.Close();
             controller = null;
@@ -404,13 +405,17 @@ namespace CatLink
             environment = null;
             if (process != IntPtr.Zero)
             {
-                WaitForSingleObject(process, 2500);
+                Stopwatch w = Stopwatch.StartNew();
+                bool slow = WaitForSingleObject(process, 1000) != 0;
+                if (slow && TerminateProcess(process, 0)) WaitForSingleObject(process, 500);
+                Log.Say("browser: closed after " + w.ElapsedMilliseconds + " ms" + (slow ? ", by force" : ""));
                 Native.CloseHandle(process);
             }
             Forget(Folder);
         }
 
         [DllImport("kernel32.dll")] static extern uint WaitForSingleObject(IntPtr handle, uint ms);
+        [DllImport("kernel32.dll")] static extern bool TerminateProcess(IntPtr process, uint code);
 
         static void Forget(string folder)
         {

@@ -12,9 +12,10 @@ namespace CatLink
         readonly object gate = new object();
         readonly List<string> waiting = new List<string>();
         int first = 1, x, y, atX = -1, atY = -1;
-        bool dirty;
+        bool dirty, urgent;
 
         public bool Dirty { get { lock (gate) return dirty; } }
+        public bool Urgent { get { lock (gate) return urgent; } }
         public int Waiting { get { lock (gate) return waiting.Count; } }
 
         public void Slide(int dx, int dy)
@@ -43,7 +44,7 @@ namespace CatLink
             lock (gate)
             {
                 waiting.Add(what);
-                dirty = true;
+                dirty = urgent = true;
             }
         }
 
@@ -66,7 +67,7 @@ namespace CatLink
                 waiting.Clear();
                 waiting.Add("0");
                 atX = atY = -1;
-                dirty = true;
+                dirty = urgent = true;
             }
         }
 
@@ -75,7 +76,7 @@ namespace CatLink
             CultureInfo c = CultureInfo.InvariantCulture;
             lock (gate)
             {
-                dirty = false;
+                dirty = urgent = false;
                 StringBuilder s = new StringBuilder("i ");
                 s.Append(x.ToString(c)).Append(' ').Append(y.ToString(c)).Append(' ').Append(atX.ToString(c)).Append(' ').Append(atY.ToString(c)).Append(' ').Append(first.ToString(c));
                 for (int i = 0; i < waiting.Count && i < Most; i++) s.Append(' ').Append(waiting[i]);

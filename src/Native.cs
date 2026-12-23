@@ -345,7 +345,7 @@ namespace CatLink
             Startup s = new Startup();
             s.Size = Marshal.SizeOf(typeof(Startup));
             Started p;
-            if (!CreateProcessW(file, new StringBuilder("\"" + file + "\" " + arguments), IntPtr.Zero, IntPtr.Zero, false, 0x01000000, IntPtr.Zero, System.IO.Path.GetDirectoryName(file), ref s, out p)) throw new System.ComponentModel.Win32Exception();
+            if (!CreateProcessW(file, new StringBuilder("\"" + file + "\" " + arguments), IntPtr.Zero, IntPtr.Zero, false, job == IntPtr.Zero ? 0 : 0x01000000u, IntPtr.Zero, System.IO.Path.GetDirectoryName(file), ref s, out p)) throw new System.ComponentModel.Win32Exception();
             Native.CloseHandle(p.Thread);
             Native.CloseHandle(p.Process);
         }

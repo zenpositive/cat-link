@@ -34,8 +34,8 @@ namespace CatLink
                     case "keyboard": s.Keyboard = value != "off"; break;
                     case "mouse": s.Mouse = value != "off"; break;
                     case "controller": s.Controller = value != "off"; break;
-                    case "picture": s.Lines = value == "720" ? 720 : value == "1440" ? 1440 : 1080; break;
-                    case "frames": s.Fps = value == "120" ? 120 : 60; break;
+                    case "picture": s.Lines = value == "720" ? 720 : value == "1440" ? 1440 : value == "2160" ? 2160 : 1080; break;
+                    case "frames": s.Fps = value == "30" ? 30 : value == "120" ? 120 : value == "unlimited" ? 0 : 60; break;
                     case "picture mode": int.TryParse(value, out s.Picture); break;
                     default:
                         int bar = value.LastIndexOf('|');
@@ -59,7 +59,7 @@ namespace CatLink
         {
             List<string> lines = new List<string>
             {
-                "program=" + LastPath, "name=" + Name, "side=" + (Plays ? "play" : "share"), "picture=" + Lines, "frames=" + Fps, "picture mode=" + Picture,
+                "program=" + LastPath, "name=" + Name, "side=" + (Plays ? "play" : "share"), "picture=" + Lines, "frames=" + (Fps == 0 ? "unlimited" : Fps.ToString()), "picture mode=" + Picture,
                 "keyboard=" + (Keyboard ? "on" : "off"), "mouse=" + (Mouse ? "on" : "off"), "controller=" + (Controller ? "on" : "off")
             };
             Dictionary<string, string> plain = KeyMap.DefaultPad();

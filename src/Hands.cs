@@ -50,7 +50,7 @@ namespace CatLink
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr LoadLibraryW(string name);
         [DllImport("kernel32.dll", CharSet = CharSet.Ansi, ExactSpelling = true)] static extern IntPtr GetProcAddress(IntPtr module, string name);
 
-        const double Gap = 2, Settling = 8;
+        const double Gap = 2, MotionGap = 4, Settling = 8;
         static readonly string[] Bits = { "Up", "Down", "Left", "Right", "Start", "Back", "LS", "RS", "LB", "RB", null, null, "A", "B", "X", "Y" };
 
         readonly Reins reins;
@@ -170,7 +170,7 @@ namespace CatLink
             double now = Now;
             if (reins.Dirty)
             {
-                double left = sentAt + Gap - now;
+                double left = sentAt + (reins.Urgent ? Gap : MotionGap) - now;
                 if (left > 0) return (uint)Math.Ceiling(left);
                 sentAt = now;
                 again = 8;

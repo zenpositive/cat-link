@@ -59,7 +59,7 @@ namespace CatLink
 
     sealed class Share : IDisposable
     {
-        const int PatienceMs = 15000, FirstLook = 2000, AnswerMs = 6000;
+        const int PatienceMs = 15000, FirstLook = 2000, AnswerMs = 6000, Behind = 80;
 
         readonly Action<ShareState> tell;
         readonly Action<string> asked;
@@ -73,9 +73,9 @@ namespace CatLink
         Sound sound;
         Capture capture;
         Target target;
-        int ticks, round, returning, changes, reports, odd, bad;
+        int ticks, round, returning, changes, reports, odd, bad, late;
         long lookAt, askedAt, togetherAt;
-        bool wasAway, saidSound, dark, good, wrong, over, calm;
+        bool wasAway, saidSound, dark, good, wrong, over, calm, free;
         Facts before;
         Dictionary<string, string> here, there;
         string described, verdict, trouble;
@@ -164,13 +164,14 @@ namespace CatLink
             }
             int width, height, now = ++round;
             Graphics3D.Fit(Math.Max(1, f.Width), Math.Max(1, f.Height), lines, out width, out height);
-            Log.Say("share: " + target.File + ", " + lines + " lines, " + fps + " fps");
+            Log.Say("share: " + target.File + ", " + lines + " lines, " + (fps == 0 ? "unlimited" : fps.ToString()) + " fps");
+            WindowSource.EveryFrame = free = fps == 0;
             Describe();
             started = Stopwatch.StartNew();
             Invite fresh = invite.Result;
             invite = Task.Factory.StartNew<Invite>(Invite.Create);
-            int kbps = lines == 720 ? 14000 : lines == 1440 ? 40000 : 24000;
-            session.Start(fresh, target.Whole, fps > 60 ? kbps * 3 / 2 : kbps, width, height, fps);
+            int kbps = lines == 720 ? 60000 : lines == 1080 ? 80000 : lines == 1440 ? 120000 : 160000;
+            session.Start(fresh, target.Whole, fps == 30 || fps == 60 ? kbps : kbps * 5 / 4, width, height, fps == 0 ? 120 : fps);
             IntPtr memory;
             try
             {
@@ -228,7 +229,7 @@ namespace CatLink
         void Forget()
         {
             good = wrong = false;
-            changes = reports = odd = bad = 0;
+            changes = reports = odd = bad = late = 0;
             lookAt = askedAt = togetherAt = 0;
             before = null;
             here = there = null;
@@ -257,7 +258,17 @@ namespace CatLink
 
         void Reported(string[] a)
         {
-            if (a[0] == "far" && a.Length == 2) { there = Stats.Read(Pieces(a[1])); return; }
+            if (a[0] == "far" && a.Length == 2)
+            {
+                there = Stats.Read(Pieces(a[1]));
+                double plays = Stats.Number(there, "fps"), busy = Stats.Number(there, "cost") * plays;
+                late = plays > 20 && Stats.Number(there, "inside") > Behind && (busy > 800 || (free && plays > 60)) ? late + 1 : 0;
+                if (late < 2) return;
+                late = 0;
+                Log.Say("share: your friend's PC can't keep up with " + plays + " fps, sending " + (int)(plays * .7));
+                capture.Slow(plays * .7);
+                return;
+            }
             if ((a[0] == "about" || a[0] == "note") && a.Length == 2) { Log.Say("friend: " + Log.Plain(Codec.Words(a[1], 300), 300)); return; }
             if (a[0] != "seen" || a.Length < 5 || askedAt == 0) return;
             Sketch decoded = Sketch.Read(a[1], a[2], a[3]), real = a.Length == 7 ? Sketch.Read(a[4], a[5], a[6]) : null;
@@ -349,7 +360,7 @@ namespace CatLink
             Facts f = capture.Facts;
             Dictionary<string, string> a = here, b = there;
             if (a == null) return;
-            Log.Say("video: " + Stats.Text(a, "fps") + " fps, " + Stats.Text(a, "kbps") + " kb/s, " + Stats.Text(a, "codec") + ", " + Stats.Text(a, "cost") + " ms each, " + Stats.Text(a, "way") + ", lost " + Stats.Text(a, "lost") + "%, ping " + session.Ping + ", held back by " + Stats.Text(a, "held")
+            Log.Say("video: " + Stats.Text(a, "fps") + " fps, " + Stats.Text(a, "kbps") + " kb/s, " + Stats.Text(a, "codec") + ", " + Stats.Text(a, "cost") + " ms each, " + Stats.Text(a, "way") + ", lost " + Stats.Text(a, "lost") + "%, ping " + session.Ping + ", held back by " + Stats.Text(a, "held") + ", quality " + Stats.Text(a, "quality") + ", room for " + Stats.Text(a, "room") + " kb/s"
                 + (f == null ? "" : ", grabbed " + f.New + " a second, average " + f.Average + " to " + f.After) + (b == null ? "" : ", friend plays " + Stats.Text(b, "fps") + ", drops " + Stats.Text(b, "dropped") + ", " + Stats.Text(b, "inside") + " ms inside") + ", " + pilot.Tale);
         }
 

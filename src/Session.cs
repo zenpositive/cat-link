@@ -28,8 +28,8 @@ namespace CatLink
         readonly Grip grip = new Grip();
         string friend, line = "";
         byte[] resumeKey;
-        bool resumePlay, holding, room, live;
-        long resumeUntil, lastHeard, second, lineAt, acked;
+        bool resumePlay, holding, room, live, hidden;
+        long resumeUntil, lastHeard, second, lineAt;
         int inSecond, lineId;
 
         public Stage Stage = Stage.Idle;
@@ -372,8 +372,7 @@ namespace CatLink
             Link l = Friend;
             if (l == null) return;
             int px, py;
-            bool hidden = pilot.Pointer(out px, out py);
-            acked = Now;
+            hidden = pilot.Pointer(out px, out py);
             toPage("fast\t" + l.SealFast("a " + Text(grip.Last) + (hidden ? " 1 " : " 0 ") + Text(px) + " " + Text(py)));
         }
 
@@ -406,10 +405,10 @@ namespace CatLink
                 return;
             }
             if (a[0] != "i") return;
-            int before = grip.Last;
+            int before = grip.Last, atX, atY;
             bool live = Playing && !Away;
             grip.Take(a, delegate (int dx, int dy, int px, int py) { if (live && Mouse) pilot.Steer(dx, dy, px, py); }, delegate (string[] e) { Act(e, live); });
-            if (grip.Last != before || Now - acked >= 8) Acknowledge();
+            if (grip.Last != before || pilot.Pointer(out atX, out atY) != hidden) Acknowledge();
         }
 
         void Act(string[] e, bool live)

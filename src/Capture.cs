@@ -54,6 +54,8 @@ namespace CatLink
             }
         }
 
+        public static volatile bool EveryFrame;
+
         IntPtr item, device, pool, session, frame, surface, access, texture;
         Bell bell;
         Com.Give next;
@@ -134,7 +136,7 @@ namespace CatLink
                 Com.Need(Com.Method<Com.Turn>(pool, 10)(pool, item, out session), "capture session");
                 Turn(session, cursorId, 7);
                 IntPtr pace = Com.TryAs(session, paceId);
-                if (pace != IntPtr.Zero) Com.Method<SetPace>(pace, 7)(pace, 40000);
+                if (pace != IntPtr.Zero) Com.Method<SetPace>(pace, 7)(pace, EveryFrame ? 10000 : 40000);
                 Com.Free(ref pace);
                 NoFrame(session);
                 Com.Need(Com.Method<Com.Plain>(session, 6)(session), "capture start");
@@ -224,7 +226,6 @@ namespace CatLink
         readonly IntPtr window, memory;
         readonly bool whole;
         readonly int lines;
-        readonly double beat;
         readonly Action<string> announce;
         readonly Action<string> report;
         readonly Thread thread;
@@ -232,7 +233,7 @@ namespace CatLink
         readonly Func<ISource> source;
         volatile bool stop, sending;
         int turn, sent, skipped, brightest, used, spoken, wrong, rateUsed, rateSent, rateSkipped;
-        double due, shown, second, firstDark, alone, compared;
+        double due, shown, second, firstDark, alone, compared, beat;
         bool have, fresh, redo, saidDark, seenLight, masked;
         string lastSaid, how = "";
 
@@ -256,13 +257,15 @@ namespace CatLink
             this.announce = announce;
             this.report = report;
             this.source = source;
-            beat = 1000.0 / fps;
+            beat = fps == 0 ? 0 : 1000.0 / fps;
             thread = new Thread(Run);
             thread.IsBackground = true;
             thread.Priority = ThreadPriority.Highest;
             thread.SetApartmentState(ApartmentState.MTA);
             thread.Start();
         }
+
+        public void Slow(double fps) { beat = Math.Max(beat, 1000.0 / fps); }
 
         public void Send(bool on)
         {

@@ -102,8 +102,8 @@ namespace CatLink
             {
                 try
                 {
-                    File.Delete(me + ".old");
-                    File.Delete(me + ".new");
+                    foreach (string f in Directory.GetFiles(Path.GetDirectoryName(me), "Cat?Link*.exe.*"))
+                        if (f.EndsWith(".exe.old", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".exe.new", StringComparison.OrdinalIgnoreCase)) File.Delete(f);
                     return;
                 }
                 catch (IOException) { Thread.Sleep(250); }

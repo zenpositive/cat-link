@@ -155,7 +155,7 @@ namespace CatLink
             PadPage pad = place.Child as PadPage;
             Page p = (Page)pick ?? pad;
             if (p == null || view.ActualHeight <= 0) return;
-            p.MaxHeight = Math.Max(view.ActualHeight - Room * 2, 520);
+            p.MaxHeight = Math.Max(view.ActualHeight - Room * 2, 536);
         }
 
         void Busy()

@@ -174,7 +174,9 @@ namespace CatLink
             t.Placement = PlacementMode.Custom;
             t.CustomPopupPlacementCallback = delegate (Size tip, Size about, Point offset)
             {
-                double x = Math.Round((about.Width - tip.Width) / 2);
+                FrameworkElement all = (FrameworkElement)Window.GetWindow(e).Content;
+                double by = about.Width / Math.Max(1, e.ActualWidth), edge = 12 * by, left = e.TranslatePoint(new Point(), all).X * by;
+                double x = Math.Round(Math.Max(edge - left, Math.Min(all.ActualWidth * by - edge - tip.Width - left, (about.Width - tip.Width) / 2)));
                 return new CustomPopupPlacement[] { new CustomPopupPlacement(new Point(x, -tip.Height - gap), PopupPrimaryAxis.Horizontal), new CustomPopupPlacement(new Point(x, about.Height + gap), PopupPrimaryAxis.Horizontal) };
             };
             e.ToolTip = t;

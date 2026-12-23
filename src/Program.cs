@@ -2,21 +2,22 @@ using System;
 using System.IO;
 using System.Reflection;
 using System.Runtime.Versioning;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Windows;
 
 [assembly: AssemblyTitle("Cat Link")]
 [assembly: AssemblyProduct("Cat Link")]
-[assembly: AssemblyVersion("2.1.0.0")]
-[assembly: AssemblyFileVersion("2.1.0.0")]
-[assembly: AssemblyInformationalVersion("2.1.0")]
+[assembly: AssemblyVersion("2.2.0.0")]
+[assembly: AssemblyFileVersion("2.2.0.0")]
+[assembly: AssemblyInformationalVersion("2.2.0")]
 [assembly: TargetFramework(".NETFramework,Version=v4.8", FrameworkDisplayName = ".NET Framework 4.8")]
 
 namespace CatLink
 {
     static class Program
     {
-        public const string Version = "2.1.0";
+        public const string Version = "2.2.0";
         public static int ShowMessage;
         static int crashed;
 
@@ -36,6 +37,7 @@ namespace CatLink
                 Native.MessageBoxW(IntPtr.Zero, "Cat Link ran into a problem and closed. The reason is in \u201CCat Link error.txt\u201D, next to the app.", "Cat Link", 0x10040);
                 return 1;
             }
+            if (Renamed(args)) return 0;
             using (Mutex one = new Mutex(true, "Cat Link single window", out first))
             {
                 ShowMessage = (int)Native.RegisterWindowMessageW("Cat Link show");
@@ -65,6 +67,25 @@ namespace CatLink
             }
             Leash.EndEverything();
             return 0;
+        }
+
+        static bool Renamed(string[] args)
+        {
+            string me = Assembly.GetExecutingAssembly().Location, right = Note("Cat Link.exe");
+            if (!Regex.IsMatch(Path.GetFileName(me), @"^Cat[-.]Link( ?\(\d+\))?\.exe$", RegexOptions.IgnoreCase) || File.Exists(right)) return false;
+            try { File.Move(me, right); }
+            catch (IOException) { return false; }
+            catch (UnauthorizedAccessException) { return false; }
+            try
+            {
+                Leash.StartFree(right, string.Join(" ", args));
+                return true;
+            }
+            catch (System.ComponentModel.Win32Exception)
+            {
+                File.Move(right, me);
+                return false;
+            }
         }
 
         static string Note(string name) { return Path.Combine(AppDomain.CurrentDomain.BaseDirectory, name); }

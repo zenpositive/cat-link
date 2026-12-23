@@ -47,7 +47,11 @@
     fast.onmessage = e => { if (typeof e.data === "string") tell("fast", e.data); };
     fast.onopen = () => tell("line", "open");
     pc.onicecandidate = e => { if (e.candidate) signal({ id, ice: e.candidate.toJSON() }); };
-    pc.onconnectionstatechange = () => { if (line && line.pc === pc) tell("line", pc.connectionState); };
+    pc.onconnectionstatechange = () => {
+      if (!line || line.pc !== pc) return;
+      tell("line", pc.connectionState);
+      if (pc.connectionState === "connected") setTimeout(() => { if (line && line.pc === pc) line.loud = true; }, 800);
+    };
     return line;
   }
   function hangUp() {
@@ -70,7 +74,7 @@
       if (at < 0) rows.splice(rows.findIndex(r => r.startsWith("a=rtpmap:" + type + " ")) + 1, 0, "a=fmtp:" + type + " " + rates);
       else rows[at] += ";" + rates;
     }
-    return rows.join("\r\n");
+    return rows.join("\r\n").replace(/(a=fmtp:\d+ [^\r\n]*useinbandfec=1[^\r\n]*)/g, "$1;" + rates);
   }
   const stereo = sdp => sdp.replace(/(a=fmtp:\d+ [^\r\n]*useinbandfec=1[^\r\n]*)/g, "$1;stereo=1;sprop-stereo=1;maxaveragebitrate=256000\r\na=ptime:10");
 
@@ -159,7 +163,7 @@
   }
 
   function play(text) {
-    if (!sink || !line) return;
+    if (!sink || !line || !line.loud) return;
     const raw = atob(text), n = raw.length >> 2, buffer = ctx.createBuffer(2, n, 48000), left = buffer.getChannelData(0), right = buffer.getChannelData(1);
     for (let i = 0, k = 0; i < n; i++, k += 4) {
       left[i] = ((raw.charCodeAt(k) | raw.charCodeAt(k + 1) << 8) << 16 >> 16) / 32768;
@@ -249,7 +253,7 @@
     all.forEach(s => { if (s.type === "remote-candidate") offers[s.candidateType]++; });
     const out = one("outbound-rtp", "video"), got = one("inbound-rtp", "video"), v = want ? out : got, voice = one("inbound-rtp", "audio");
     const was = now.old && now.old.id === v.id ? now.old : null, span = was ? (v.timestamp - was.timestamp) / 1000 : 0, per = key => span > 0 ? ((v[key] || 0) - (was[key] || 0)) / span : 0;
-    const each = (total, count, scale = 1000) => was && v[count] > was[count] ? (v[total] - was[total]) * scale / (v[count] - was[count]) : 0;
+    const each = (total, count, scale = 1000) => was && v[count] > was[count] ? ((v[total] || 0) - (was[total] || 0)) * scale / (v[count] - was[count]) : 0;
     const puts = made - (now.made || 0);
     now.made = made;
     now.old = v;
