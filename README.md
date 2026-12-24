@@ -1,22 +1,32 @@
 # Cat Link
 
-Lets a friend play a game on your PC from theirs, over the internet. You pick the program, send an invite and let them in.
+A friend can play the game that's running on your PC. They see and hear it on their own PC, and their keyboard, mouse or controller works in your game.
 
-- They control only the program you picked. Sharing the whole PC is possible too, and it warns you first.
-- No open ports, no account and nothing to install. [VDO.Ninja](https://vdo.ninja) introduces the two PCs, then picture, sound and controls go straight between them. If your networks refuse a direct line, VDO.Ninja's relay passes everything on, which adds delay.
-- An invite doesn't let anyone in by itself. You see who's asking and choose play, watch or no. Everything between the PCs is encrypted, and every share gets a new password.
-- Keyboard, mouse and controller work. Ctrl+Shift+F9 switches who plays without leaving the game.
-- 720p to 4K at 30, 60, 120 or unlimited fps, built for low delay.
-- Updates when you click Update, and only if the download matches its published SHA-256.
+1. Both of you download `Cat-Link.exe` from the [latest release](https://github.com/zenpositive/cat-link/releases/latest) and open it.
+2. The one with the game picks it from the list, clicks Share and sends the invite to the other.
+3. The other clicks Play and pastes the invite.
+4. Cat Link then asks whether they may play or only watch.
 
-## Get it
+Windows will warn about an unknown publisher, because the app isn't signed. Click **More info** and then **Run anyway**.
 
-1. You both download the app from the [latest release](https://github.com/zenpositive/cat-link/releases/latest) and open it.
-2. You pick the game, share it and send the invite.
-3. Your friend chooses Play and pastes it.
+## Good to know
 
-Windows warns about an unknown publisher because the app isn't signed. Choose More info, then Run anyway.
+Your friend can only control the program you picked. You can also share the whole PC, but then they can use everything on it, your files and accounts too.
 
-Needs Windows 10 or 11 with Microsoft Edge. To build it yourself, run `Build.bat`, which uses the C# compiler that is part of Windows. Report problems in [Issues](https://github.com/zenpositive/cat-link/issues) with the log from the app's menu.
+`Ctrl+Shift+F9` hands the controls to your friend and takes them back, so you don't have to leave the game for it.
+
+The two PCs find each other through [VDO.Ninja](https://vdo.ninja). After that, picture, sound and controls go straight from one PC to the other, encrypted, and you don't have to open ports on your router. Some networks don't allow a direct connection. Then everything goes through VDO.Ninja's server and the delay gets longer. The app shows which of the two you have.
+
+The password in the invite changes every time you share, so an old invite won't get anybody in.
+
+You choose the quality, from 720p to 4K and from 30 fps to no limit at all.
+
+Both PCs need Windows 10 or 11 with Microsoft Edge. When there is a new version, an Update button shows up in the app.
+
+## Building it yourself
+
+Run `Build.bat`. It uses the C# compiler that comes with Windows.
+
+If something doesn't work, open an [issue](https://github.com/zenpositive/cat-link/issues) and add the log from the app's menu.
 
 The heading font is [Barlow](https://github.com/jpt/barlow), under the license in `src/OFL.txt`.
