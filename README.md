@@ -19,7 +19,7 @@ The two PCs find each other through [VDO.Ninja](https://vdo.ninja). After that, 
 
 The password in the invite changes every time you share, so an old invite won't get anybody in.
 
-You choose the quality, from 720p to 4K and from 30 fps to no limit at all.
+You choose the quality, from 720p to 4K and from 30 fps to as many as your friend's screen can show. On a weak connection the picture gets softer, so the game doesn't start to stutter.
 
 Both PCs need Windows 10 or 11 with Microsoft Edge. When there is a new version, an Update button shows up in the app.
 
