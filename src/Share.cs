@@ -11,9 +11,9 @@ namespace CatLink
     sealed class ShareState
     {
         public Stage Stage;
-        public bool Ready, Playing, Away, Keyboard, Mouse, Controller, Relayed, OldFriend, Good, Bad, Up, Calm, Broken;
+        public bool Ready, Playing, Away, Keyboard, Mouse, Controller, Relayed, OldFriend, Good, Bad, Mute, Stuck, Up, Broken;
         public string Problem, Friend = "", Id = "", Password = "", Seen = "", Version = "";
-        public int Ping, Fps, Kbps;
+        public int Ping, Fps, Kbps, Lines;
         public Target Target;
     }
 
@@ -73,12 +73,12 @@ namespace CatLink
         Sound sound;
         Capture capture;
         Target target;
-        int ticks, round, returning, changes, reports, odd, bad, late;
+        int ticks, round, returning, changes, reports, odd, bad, late, lines;
         long lookAt, askedAt, togetherAt;
-        bool wasAway, saidSound, dark, good, wrong, over, calm, free;
+        bool wasAway, dark, good, wrong, over, free;
         Facts before;
         Dictionary<string, string> here, there;
-        string described, verdict, trouble;
+        string described, verdict, trouble, mute;
         Stopwatch started;
         Stage said = Stage.Idle;
         Task<Invite> invite = Task.Factory.StartNew<Invite>(Invite.Create);
@@ -139,11 +139,13 @@ namespace CatLink
             s.Ping = session.Ping;
             s.Fps = session.Fps;
             s.Kbps = session.SentKbps;
+            s.Lines = lines;
             s.Target = target;
             s.Good = good;
-            s.Calm = calm;
+            s.Mute = sound != null && sound.Problem != null;
+            s.Stuck = s.Mute && sound.Stuck;
             s.Bad = dark || wrong;
-            s.Seen = dark ? "Windows only gives a black picture of " + (target.Whole ? "this screen" : "this program") : wrong ? "Something\u2019s wrong with the picture. The log says where" : good ? (sound != null && sound.Problem != null ? "Your friend sees the picture, but there\u2019s no sound" : "Your friend sees the picture") : "Checking what your friend sees";
+            s.Seen = dark ? "Your friend only sees a black picture" : wrong ? "Something\u2019s wrong with the picture. The log has the details" : good ? (sound != null && sound.Problem != null ? (sound.Stuck ? "No sound from this program. Restart it to get the sound back" : "Your friend sees the picture, but there\u2019s no sound") : "Your friend sees the picture") : "Checking what your friend sees";
             tell(s);
         }
 
@@ -152,7 +154,8 @@ namespace CatLink
             Stop();
             target = what;
             pilot.Whole = target.Whole;
-            dark = saidSound = calm = false;
+            dark = false;
+            mute = null;
             described = trouble = null;
             pilot.Aim(target.Window, target.Process);
             pilot.PadMap = pad;
@@ -218,6 +221,8 @@ namespace CatLink
                 session.Fps = (int)Stats.Number(here, "fps");
                 session.SentKbps = (int)Stats.Number(here, "kbps");
                 session.Relayed = Stats.Text(here, "way") == "relay";
+                string[] size = Stats.Text(here, "size").Split('x');
+                if (size.Length != 2 || !int.TryParse(size[1], out lines)) lines = 0;
                 Publish();
                 return;
             }
@@ -229,7 +234,7 @@ namespace CatLink
         void Forget()
         {
             good = wrong = false;
-            changes = reports = odd = bad = late = 0;
+            changes = reports = odd = bad = late = lines = 0;
             lookAt = askedAt = togetherAt = 0;
             before = null;
             here = there = null;
@@ -269,10 +274,24 @@ namespace CatLink
                 capture.Slow(plays * .7);
                 return;
             }
-            if ((a[0] == "about" || a[0] == "note") && a.Length == 2) { Log.Say("friend: " + Log.Plain(Codec.Words(a[1], 300), 300)); return; }
+            if ((a[0] == "about" || a[0] == "note") && a.Length == 2)
+            {
+                string words = Log.Plain(Codec.Words(a[1], 300), 300);
+                Log.Say("friend: " + words);
+                if (a[0] == "about" && free) Match(words);
+                return;
+            }
             if (a[0] != "seen" || a.Length < 5 || askedAt == 0) return;
             Sketch decoded = Sketch.Read(a[1], a[2], a[3]), real = a.Length == 7 ? Sketch.Read(a[4], a[5], a[6]) : null;
             if (decoded != null) Finish(decoded, real);
+        }
+
+        void Match(string about)
+        {
+            int end = about.LastIndexOf(" Hz", StringComparison.Ordinal), start = end < 0 ? -1 : about.LastIndexOf(' ', end - 1), rate;
+            if (start < 0 || !int.TryParse(about.Substring(start + 1, end - start - 1), out rate) || rate < 50 || rate > 1000) return;
+            Log.Say("share: unlimited means " + rate + " fps, that's what your friend's screen shows");
+            capture.Match(rate);
         }
 
         static string[] Pieces(string encoded)
@@ -360,7 +379,7 @@ namespace CatLink
             Facts f = capture.Facts;
             Dictionary<string, string> a = here, b = there;
             if (a == null) return;
-            Log.Say("video: " + Stats.Text(a, "fps") + " fps, " + Stats.Text(a, "kbps") + " kb/s, " + Stats.Text(a, "codec") + ", " + Stats.Text(a, "cost") + " ms each, " + Stats.Text(a, "way") + ", lost " + Stats.Text(a, "lost") + "%, ping " + session.Ping + ", held back by " + Stats.Text(a, "held") + ", quality " + Stats.Text(a, "quality") + ", room for " + Stats.Text(a, "room") + " kb/s"
+            Log.Say("video: " + Stats.Text(a, "fps") + " fps, " + Stats.Text(a, "kbps") + " kb/s, " + Stats.Text(a, "codec") + ", " + Stats.Text(a, "cost") + " ms each, " + Stats.Text(a, "way") + ", lost " + Stats.Text(a, "lost") + "%, ping " + session.Ping + ", held back by " + Stats.Text(a, "held") + ", quality " + Stats.Text(a, "quality") + ", room for " + Stats.Text(a, "room") + " kb/s, allowed " + Stats.Text(a, "allowed") + ", queue " + Stats.Text(a, "queue") + " ms, " + Stats.Text(a, "size")
                 + (f == null ? "" : ", grabbed " + f.New + " a second, average " + f.Average + " to " + f.After) + (b == null ? "" : ", friend plays " + Stats.Text(b, "fps") + ", drops " + Stats.Text(b, "dropped") + ", " + Stats.Text(b, "inside") + " ms inside") + ", " + pilot.Tale);
         }
 
@@ -372,28 +391,21 @@ namespace CatLink
 
         public void SetInputs(bool keyboard, bool mouse, bool controller) { session.SetInputs(keyboard, mouse, controller); }
 
-        public void Admit(bool play)
-        {
-            if (session.Stage != Stage.Asking) return;
-            session.Admit(play);
-            GoToProgram();
-        }
+        public void Admit(bool play) { if (session.Stage == Stage.Asking) session.Admit(play); }
 
         public void Decline() { session.Decline(); }
 
         public void Pass()
         {
-            if (session.Stage == Stage.Asking) Admit(true);
+            if (session.Stage == Stage.Asking)
+            {
+                Admit(true);
+                GoToProgram();
+            }
             else if (session.Stage == Stage.Together) session.SetPlaying(!session.Playing);
         }
 
-        public void PassAndReturn()
-        {
-            Pass();
-            GoToProgram();
-        }
-
-        void GoToProgram()
+        public void GoToProgram()
         {
             if (target == null || target.Whole) return;
             returning = 30;
@@ -453,7 +465,6 @@ namespace CatLink
             ticks++;
             if (!Native.IsWindow(target.Window))
             {
-                calm = true;
                 session.Fail("The program closed, so sharing ended.");
                 return;
             }
@@ -464,7 +475,8 @@ namespace CatLink
             }
             Look();
             if (ticks % 6 == 0) Describe();
-            if (returning > 0 && --returning % 10 == 0 && !pilot.Ready) Raise();
+            if (pilot.Ready) returning = 0;
+            else if (returning > 0 && --returning % 10 == 0) Raise();
             session.Tick();
             if (session.Stage != Stage.Together) return;
             session.Look();
@@ -475,11 +487,10 @@ namespace CatLink
                 if (ticks % 250 == 0) Tally();
             }
             if (ticks % 25 == 0) engine.Tell("stats");
-            if (!saidSound && sound != null && sound.Problem != null)
-            {
-                saidSound = true;
-                Log.Say("sound: " + sound.Problem);
-            }
+            string silence = sound == null ? null : sound.Problem;
+            if (silence == mute) return;
+            mute = silence;
+            Publish();
         }
 
         public void Dispose()

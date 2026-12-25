@@ -5,54 +5,43 @@
 <title>Cat Link</title>
 <style>
 @font-face { font-family: Barlow; font-weight: 700; src: url(barlow.ttf); }
-:root {
-  color-scheme: dark;
-  --front: oklch(.25 .012 150);
-  --menu: oklch(.31 .014 150);
-  --edge: rgb(255 255 255 / .1);
-  --ink: oklch(.93 .01 145);
-  --soft: oklch(.74 .014 145);
-  --leaf: oklch(.76 .11 150);
-  --out: cubic-bezier(.2, .8, .2, 1);
-}
+:root { color-scheme: dark; --out: cubic-bezier(.22, 1, .36, 1); }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
-body { font: 16px/1.6 "Segoe UI Variable Text", "Segoe UI", sans-serif; color: var(--ink); user-select: none; }
+body { font: 16px/1.5 "Segoe UI Variable Text", "Segoe UI", sans-serif; color: #fff; user-select: none; }
 [hidden] { display: none !important; }
 iframe { position: fixed; left: 0; top: 0; width: 320px; height: 180px; border: 0; }
 #cover { position: fixed; inset: 0; background: #000; }
 #picture { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
 #bar {
-  position: fixed; left: 0; right: 0; bottom: 0; display: flex; align-items: flex-end; gap: 16px; padding: 120px clamp(24px, 4vw, 64px) clamp(24px, 3.4vw, 48px);
-  background: linear-gradient(to top in oklch, rgb(0 0 0 / .94) 0%, rgb(0 0 0 / .9) 24%, rgb(0 0 0 / .74) 46%, rgb(0 0 0 / .46) 66%, rgb(0 0 0 / .2) 82%, rgb(0 0 0 / .06) 93%, rgb(0 0 0 / 0) 100%);
+  position: fixed; left: 0; right: 0; bottom: 0; display: flex; align-items: flex-end; gap: 48px; padding: 160px clamp(24px, 4vw, 64px) clamp(24px, 3.4vw, 48px);
+  background: linear-gradient(to top, rgb(0 0 0 / .96) 0%, rgb(0 0 0 / .92) 22%, rgb(0 0 0 / .76) 42%, rgb(0 0 0 / .5) 60%, rgb(0 0 0 / .24) 76%, rgb(0 0 0 / .07) 90%, rgb(0 0 0 / 0) 100%);
+  animation: fade .3s ease-out backwards;
 }
-#bar > * { animation: in .22s var(--out) both; }
-#bar > :nth-child(2) { animation-delay: .03s; }
-#bar > :nth-child(3) { animation-delay: .06s; }
-#bar > :nth-child(4) { animation-delay: .09s; }
-#bar.going { animation: fade .17s ease-out both; }
-#bar.going > * { animation: out .17s ease-out both; }
-@keyframes in { from { opacity: 0; transform: scale(.97); } }
-@keyframes out { to { opacity: 0; transform: scale(.97); } }
-@keyframes fade { to { opacity: 0; } }
-#mark { width: 44px; height: 44px; flex: none; fill: var(--leaf); fill-rule: evenodd; align-self: flex-start; margin-top: 11px; }
-#words { min-width: 0; }
-#head { display: block; font: 700 24px/1.3 Barlow, "Segoe UI", sans-serif; text-wrap: balance; }
-#detail { display: block; color: var(--soft); text-wrap: pretty; }
-#facts { display: flex; gap: 24px; margin: 0 16px 0 auto; }
-#facts div { min-width: 64px; }
-#facts dt { color: var(--soft); font-size: 13.33px; }
+#bar > * { animation: in .5s var(--out) backwards; }
+#bar > :nth-child(2) { animation-delay: .06s; }
+#bar > :nth-child(3) { animation-delay: .12s; }
+#bar.going { animation: gone .16s ease-out forwards; }
+#bar.going > * { animation: out .16s ease-out forwards; }
+@keyframes fade { from { opacity: 0; } }
+@keyframes gone { to { opacity: 0; } }
+@keyframes in { from { opacity: 0; translate: 0 20px; } }
+@keyframes out { to { translate: 0 8px; } }
+#words { min-width: 0; margin-right: auto; }
+#head { display: block; font: 700 36px/1.1 Barlow, "Segoe UI", sans-serif; text-wrap: balance; }
+#detail { display: block; margin-top: 4px; color: #bdbdbd; text-wrap: pretty; }
+#facts { display: flex; gap: 32px; margin: 0; }
+#facts dt { color: #bdbdbd; font-size: 13.33px; }
 #facts dd { margin: 0; font-variant-numeric: tabular-nums; white-space: nowrap; }
 #do { display: flex; gap: 8px; flex: none; }
-#facts[hidden] + #do { margin-left: auto; }
-#do span { text-box: trim-both cap alphabetic; }
-#do b { font-weight: 400; min-height: 48px; padding: 0 20px; display: flex; align-items: center; border-radius: 10px; background: var(--front); border: 1px solid var(--edge); cursor: pointer; transition: scale .1s var(--out); }
-#do b.main { background: linear-gradient(in oklch 100deg, oklch(.75 .11 148), oklch(.67 .11 160)); color: oklch(.2 .04 155); border-color: transparent; }
-#do b.hot { background: var(--menu); }
-#do b.main.hot { background: linear-gradient(in oklch 100deg, oklch(.79 .11 148), oklch(.71 .11 160)); }
+#do:empty { display: none; }
+#do span { text-box: trim-both cap alphabetic; white-space: nowrap; }
+#do b { font-weight: 400; min-height: 48px; padding: 0 20px; display: flex; align-items: center; border-radius: 12px; background: #1f1f1f; cursor: pointer; transition: scale .15s var(--out); }
+#do b.hot { background: #2a2a2a; }
+#do b.main { background: #62c67f; color: #000; font-weight: 600; }
+#do b.main.hot { background: #76d491; }
 #do b.down { scale: .97; }
-@media (max-width: 1100px) { #facts { display: none; } #facts + #do { margin-left: auto; } }
-@media (prefers-reduced-motion: reduce) { #bar, #bar > * { animation-duration: .001s !important; animation-delay: 0s !important; } #do b { transition: none; } }
+@media (max-width: 1100px) { #facts { display: none; } #bar { gap: 24px; } #head { font-size: 24px; } }
 </style>
 </head>
 <body>
@@ -60,9 +49,8 @@ iframe { position: fixed; left: 0; top: 0; width: 320px; height: 180px; border: 
 <video id="picture" muted playsinline disableremoteplayback disablepictureinpicture hidden></video>
 <audio id="sound"></audio>
 <div id="bar" hidden>
-  <svg id="mark" viewBox="0 0 24 24"><path d=""/></svg>
   <div id="words"><span id="head"></span><span id="detail"></span></div>
-  <dl id="facts"><div><dt>Ping</dt><dd></dd></div><div><dt>Picture</dt><dd></dd></div><div><dt>Connection</dt><dd></dd></div></dl>
+  <dl id="facts"><div><dt>Delay</dt><dd></dd></div><div><dt>Picture</dt><dd></dd></div><div><dt>Connection</dt><dd></dd></div></dl>
   <div id="do"></div>
 </div>
 <script src="page.js"></script>

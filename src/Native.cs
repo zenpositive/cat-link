@@ -103,6 +103,27 @@ namespace CatLink
         [DllImport("shell32.dll")] public static extern int SHQueryUserNotificationState(out int state);
         [DllImport("shlwapi.dll")] public static extern IntPtr SHCreateMemStream(byte[] data, uint size);
 
+        [DllImport("kernel32.dll")] static extern bool SetProcessMitigationPolicy(int which, ref uint flags, IntPtr size);
+
+        public static void PreferWindows()
+        {
+            const int ImageLoad = 10;
+            uint flags = 1 | 2 | 4;
+            try { SetProcessMitigationPolicy(ImageLoad, ref flags, new IntPtr(4)); }
+            catch (EntryPointNotFoundException) { }
+        }
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern uint RegisterClipboardFormatW(string name);
+        [DllImport("user32.dll")] static extern bool IsClipboardFormatAvailable(uint format);
+        [DllImport("user32.dll")] public static extern uint GetClipboardSequenceNumber();
+        static readonly uint[] secrets = { RegisterClipboardFormatW("ExcludeClipboardContentFromMonitorProcessing"), RegisterClipboardFormatW("CanIncludeInClipboardHistory"), RegisterClipboardFormatW("Clipboard Viewer Ignore") };
+
+        public static bool CopiedSecret()
+        {
+            foreach (uint f in secrets) if (f != 0 && IsClipboardFormatAvailable(f)) return true;
+            return false;
+        }
+
         public static void StayFast()
         {
             using (System.Diagnostics.Process me = System.Diagnostics.Process.GetCurrentProcess()) me.PriorityClass = System.Diagnostics.ProcessPriorityClass.AboveNormal;

@@ -233,7 +233,8 @@ namespace CatLink
         readonly Func<ISource> source;
         volatile bool stop, sending;
         int turn, sent, skipped, brightest, used, spoken, wrong, rateUsed, rateSent, rateSkipped;
-        double due, shown, second, firstDark, alone, compared, beat;
+        double due, shown, second, firstDark, alone, compared;
+        double beat, slowest;
         bool have, fresh, redo, saidDark, seenLight, masked;
         string lastSaid, how = "";
 
@@ -265,7 +266,9 @@ namespace CatLink
             thread.Start();
         }
 
-        public void Slow(double fps) { beat = Math.Max(beat, 1000.0 / fps); }
+        public void Slow(double fps) { slowest = Math.Max(slowest, 1000.0 / fps); }
+
+        public void Match(double fps) { beat = 1000.0 / fps; }
 
         public void Send(bool on)
         {
@@ -368,17 +371,9 @@ namespace CatLink
             if (fresh || redo || shown == 0) g.Prepare();
             fresh = redo = false;
             Ship(g);
-            due = Math.Max(due + beat, now + beat / 4);
+            double pace = Math.Max(beat, slowest);
+            due = Math.Max(due + pace, now + pace / 4);
             shown = now;
-        }
-
-        bool Mend(Graphics3D g, bool black)
-        {
-            if (!black || !have || !g.OnCard || g.Light(IntPtr.Zero) <= Dark) return false;
-            g.UseProcessor("the graphics card gave black");
-            Say("capture: the graphics card gave black, trying the processor");
-            shown = 0;
-            return true;
         }
 
         void Turn(double now)
@@ -460,7 +455,7 @@ namespace CatLink
                             bool dark = !have || (sent > 0 && brightest <= Dark), faint = !have || (sent > 0 && brightest <= Faint);
                             if (!faint) { bright = true; black = 0; }
                             else if (black == 0) black = now;
-                            if (!Mend(g, dark)) Judge(now, dark, true);
+                            Judge(now, dark, true);
                         }
                         Turn(now);
                     }
@@ -528,6 +523,7 @@ namespace CatLink
                     s.Open(window, false, g.Device, arrived);
                     Changed("window");
                     double retry = 0, plain = Now, gloom = 0, looked = 0, avoid = 0, lost = 0, unlit = 0;
+                    int bright = 0;
                     bool copying = false;
                     while (!stop)
                     {
@@ -568,8 +564,10 @@ namespace CatLink
                             {
                                 looked = now;
                                 int light = g.Glance(texture, w, h);
-                                if (light > 2 * Faint)
+                                bright = light > 2 * Faint ? bright + 1 : 0;
+                                if (bright >= 4)
                                 {
+                                    bright = 0;
                                     Say("capture: the screen copy is black but the window isn't, light " + light);
                                     avoid = now + 20000;
                                 }
@@ -608,9 +606,9 @@ namespace CatLink
                             if (sending)
                             {
                                 bool dark = !have || (sent > 0 && brightest <= Dark), faint = !have || (sent > 0 && brightest <= Faint);
-                                if (!faint) gloom = 0;
+                                if (!faint) gloom = bright = 0;
                                 else if (gloom == 0) gloom = now;
-                                if (!Mend(g, dark)) Judge(now, dark, apart == null || !Front.Fills(window));
+                                Judge(now, dark, apart == null || !Front.Fills(window));
                             }
                             Turn(now);
                         }

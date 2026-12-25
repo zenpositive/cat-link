@@ -35,6 +35,12 @@ namespace CatLink
         public virtual void Tell(ShareState s) { }
 
         public virtual void Close() { }
+
+        public virtual void Enter(int wait, int way) { Motion.Enter(Groups, wait, way); }
+
+        public virtual double Least { get { return 0; } }
+
+        public virtual void Take() { MoveFocus(new TraversalRequest(FocusNavigationDirection.First)); }
     }
 
     sealed class ProgramRow : ToggleButton
@@ -42,30 +48,49 @@ namespace CatLink
         readonly Letters name;
         readonly Grid lines = new Grid();
         readonly Glyph mark;
+        readonly Border picture = new Border();
+        readonly bool blocked;
         Middle under;
         string detail;
+        ImageSource shot;
 
         public Target Target;
 
         public ProgramRow(Target t)
         {
             Style = Ui.Dress("Row");
+            blocked = t.Verdict == Verdict.Blocked;
             Grid g = new Grid();
-            Ui.Column(g, new GridLength(48));
+            Ui.Column(g, new GridLength(76));
             Ui.Column(g, new GridLength(1, GridUnitType.Star));
             Ui.Column(g, new GridLength(32));
-            FrameworkElement picture;
-            if (t.Icon == null) picture = new Glyph(t.Whole ? "screen" : "page", 32, "Soft");
+            picture.Width = 64;
+            picture.Height = 36;
+            picture.CornerRadius = new CornerRadius(6);
+            picture.HorizontalAlignment = HorizontalAlignment.Left;
+            picture.Background = Ui.Paint("Front");
+            FrameworkElement sign;
+            if (t.Icon == null) sign = new Glyph(t.Whole ? "screen" : "page", 20, "Soft");
             else
             {
                 Image i = new Image();
                 i.Source = t.Icon;
-                i.Width = i.Height = 32;
+                i.Width = i.Height = 24;
                 RenderOptions.SetBitmapScalingMode(i, BitmapScalingMode.HighQuality);
-                picture = i;
+                sign = i;
             }
-            picture.HorizontalAlignment = HorizontalAlignment.Left;
-            if (t.Verdict == Verdict.Blocked) picture.Opacity = .45;
+            sign.HorizontalAlignment = HorizontalAlignment.Center;
+            sign.VerticalAlignment = VerticalAlignment.Center;
+            picture.Child = sign;
+            Border edge = new Border();
+            edge.Width = 64;
+            edge.Height = 36;
+            edge.HorizontalAlignment = HorizontalAlignment.Left;
+            edge.CornerRadius = picture.CornerRadius;
+            edge.BorderThickness = new Thickness(1);
+            edge.BorderBrush = Ui.Paint("Edge");
+            edge.IsHitTestVisible = false;
+            if (blocked) picture.Opacity = .45;
             name = new Letters(t.Program);
             Ui.Row(lines, GridLength.Auto);
             Ui.Row(lines, GridLength.Auto);
@@ -73,21 +98,37 @@ namespace CatLink
             name.Height = 22;
             lines.Children.Add(name);
             Grid.SetColumn(lines, 1);
-            mark = new Glyph(t.Verdict == Verdict.Blocked ? "lock" : "check", 20, t.Verdict == Verdict.Blocked ? "Soft" : "Leaf");
+            mark = new Glyph("lock", 20, "Soft");
             mark.HorizontalAlignment = HorizontalAlignment.Right;
+            mark.Visibility = blocked ? Visibility.Visible : Visibility.Hidden;
             Grid.SetColumn(mark, 2);
             g.Children.Add(picture);
+            g.Children.Add(edge);
             g.Children.Add(lines);
             g.Children.Add(mark);
             Content = g;
-            IsEnabled = t.Verdict != Verdict.Blocked;
+            IsEnabled = !blocked;
             Set(t);
-            Pick(false);
         }
+
+        public Border Picture { get { return picture; } }
 
         public void Set(Target t)
         {
             Target = t;
+            if (t.Shot != null && t.Shot != shot)
+            {
+                ImageBrush b = new ImageBrush(t.Shot);
+                b.Stretch = Stretch.UniformToFill;
+                b.AlignmentY = AlignmentY.Top;
+                RenderOptions.SetBitmapScalingMode(b, BitmapScalingMode.HighQuality);
+                Border over = new Border();
+                over.CornerRadius = picture.CornerRadius;
+                over.Background = b;
+                if (shot == null && IsVisible) Motion.To(over, OpacityProperty, 0, 1, 240, 0);
+                picture.Child = over;
+                shot = t.Shot;
+            }
             string now = t.Note ?? (t.Title == t.Program ? t.File : t.Title);
             if (now == detail) return;
             detail = now;
@@ -102,63 +143,62 @@ namespace CatLink
         {
             IsChecked = on;
             name.Bold = on;
-            mark.Visibility = on || Target.Verdict == Verdict.Blocked ? Visibility.Visible : Visibility.Hidden;
         }
     }
 
     sealed class PickPage : Page
     {
-        const double Over = 28;
+        const double Over = 12;
 
         readonly MainWindow home;
         readonly Settings settings;
-        readonly Shelves shelves = new Shelves(64);
+        readonly Shelves shelves = new Shelves(56);
         readonly Border trouble;
-        readonly TextBlock why, empty;
+        readonly TextBlock why;
         readonly Button go;
         readonly DispatcherTimer timer = new DispatcherTimer();
         readonly Dictionary<IntPtr, int> ranks = new Dictionary<IntPtr, int>();
         readonly List<ProgramRow> rows = new List<ProgramRow>();
         int lowest;
-        bool scanning, ready, broken;
+        bool scanning, scanned, shown;
         Target picked;
 
         public PickPage(MainWindow home, Settings settings)
         {
             this.home = home;
             this.settings = settings;
-            Add(Ui.Title("Share a game"), 0);
             why = Ui.Text("");
             why.Foreground = Ui.Paint("Ink");
-            trouble = Ui.Panel(why, 8);
+            trouble = Ui.Panel(why, 4);
             trouble.Padding = new Thickness(16, 12, 16, 12);
-            trouble.Background = Ui.Paint("WrongBack");
+            trouble.Background = Ui.Paint("Front");
             trouble.Visibility = Visibility.Collapsed;
-            Add(trouble, 16);
-            shelves.MinHeight = 208;
-            Fill(shelves, 16);
-            empty = Ui.At(Ui.Text("Start the game and it shows up here."), 16, 16, 16, 16);
+            Add(trouble, 0);
+            shelves.MinHeight = 112;
+            Fill(shelves, 0);
             int[] sizes = { 720, 1080, 1440, 2160 }, rates = { 30, 60, 120, 0 };
-            Segments size = new Segments("720p", "1080p", "1440p", "4K"), rate = new Segments("30 fps", "60 fps", "120 fps", "Unlimited");
+            Segments size = new Segments("Panel", "720p", "1080p", "1440p", "4K"), rate = new Segments("Panel", "30 fps", "60 fps", "120 fps", "Unlimited");
             size.Pick(Array.IndexOf(sizes, settings.Lines), true);
             rate.Pick(Array.IndexOf(rates, settings.Fps), true);
             size.Picked += delegate (int i) { settings.Lines = sizes[i]; settings.Save(); };
             rate.Picked += delegate (int i) { settings.Fps = rates[i]; settings.Save(); };
-            Ui.Tip(size[0], "Lightest. For slower connections.", Over);
-            Ui.Tip(size[1], "Sharp, and still very quick.", Over);
+            Ui.Tip(size[0], "Lowest delay. Good for weak connections.", Over);
+            Ui.Tip(size[1], "Sharp, with little delay.", Over);
             Ui.Tip(size[2], "Sharper. Your friend needs a screen above 1080p.", Over);
-            Ui.Tip(size[3], "Sharpest. Needs a 4K screen, a fast connection and strong PCs.", Over);
-            Ui.Tip(rate[0], "For a busy PC or a slow connection.", Over);
-            Ui.Tip(rate[1], "Smooth on every screen.", Over);
-            Ui.Tip(rate[2], "Smoother. Your friend needs a screen above 60 Hz.", Over);
-            Ui.Tip(rate[3], "Every frame your screen shows. Needs a strong PC on both sides.", Over);
-            Add(Ui.Stack(Ui.At(Ui.Small("Picture"), 0, 0, 0, 4), size, Ui.At(Ui.Small("Frame rate"), 0, 12, 0, 4), rate), 20);
-            go = Add(Ui.Push("MainPush", "Getting ready", null, Go), 24);
+            Ui.Tip(size[3], "The sharpest. Needs a 4K screen, a fast connection and two strong PCs.", Over);
+            Ui.Tip(rate[0], "For a busy PC or a weak connection.", Over + 56);
+            Ui.Tip(rate[1], "Smooth on every screen.", Over + 56);
+            Ui.Tip(rate[2], "Smoother. Your friend needs a screen above 60 Hz.", Over + 56);
+            Ui.Tip(rate[3], "As many as your friend\u2019s screen can show. Needs a strong PC on both sides.", Over + 56);
+            Add(size, 20);
+            Add(rate, 8);
+            go = Add(Ui.Push("MainPush", "Share", null, Go), 16);
             go.IsEnabled = false;
             timer.Interval = TimeSpan.FromSeconds(2);
             timer.Tick += delegate { if (home.IsActive) Scan(); };
             timer.Start();
             home.Activated += Awake;
+            foreach (FrameworkElement e in Groups) e.Opacity = 0;
             Scan();
         }
 
@@ -170,38 +210,71 @@ namespace CatLink
             home.Activated -= Awake;
         }
 
-        public void Trouble(string text, bool calm)
+        public override void Enter(int wait, int way)
         {
-            trouble.Background = Ui.Paint(calm ? "Panel" : "WrongBack");
+            entered = wait;
+            from = way;
+            Appear();
+        }
+
+        public override double Least { get { return 332; } }
+
+        int entered = -1, from;
+
+        void Appear()
+        {
+            if (shown || entered < 0 || !scanned) return;
+            shown = true;
+            for (int i = 0; i < rows.Count && i < 8; i++) rows[i].Opacity = 0;
+            home.Open(delegate
+            {
+                Motion.To(shelves, OpacityProperty, 0, 1, 260, entered);
+                for (int i = 0; i < rows.Count && i < 8; i++) Motion.Enter(rows[i], entered + i * 30, from);
+                int k = 0;
+                foreach (FrameworkElement e in Groups) if (e != shelves) Motion.Enter(e, entered + 90 + k++ * 45, from);
+            });
+        }
+
+        public void Trouble(string text)
+        {
             why.Text = Ui.Tidy(text ?? "");
             trouble.Visibility = string.IsNullOrEmpty(text) ? Visibility.Collapsed : Visibility.Visible;
+            shelves.Margin = new Thickness(0, trouble.Visibility == Visibility.Visible ? 12 : 0, 0, 0);
         }
 
         public override void Tell(ShareState s)
         {
-            ready = s.Ready;
-            broken = s.Broken;
-            Trouble(s.Problem, s.Calm);
-            Name();
+            Trouble(s.Problem);
+            Call(s.Broken);
         }
 
-        new void Name()
+        bool broken;
+
+        void Call(bool now)
         {
-            go.IsEnabled = broken || (ready && picked != null);
-            Ui.Label(go, broken ? "Try again" : !ready ? "Getting ready" : picked == null ? "Pick a program" : picked.Whole ? "Share this whole PC" : "Share " + picked.Program, null);
+            broken = now;
+            go.IsEnabled = broken || picked != null;
+            Ui.Label(go, broken ? "Try again" : "Share", null);
         }
 
         void Scan()
         {
             if (scanning) return;
             scanning = true;
-            Task.Factory.StartNew<List<Target>>(Targets.Open).ContinueWith(delegate (Task<List<Target>> t)
+            IntPtr window = new WindowInteropHelper(home).Handle;
+            Targets.Look(window).ContinueWith(delegate (Task<List<Target>> t)
             {
                 Dispatcher.BeginInvoke(new Action(delegate
                 {
                     scanning = false;
-                    if (!t.IsFaulted) Fill(t.Result);
+                    if (!t.IsFaulted)
+                    {
+                        foreach (Target one in t.Result) if (one.Whole) one.Window = window;
+                        Fill(t.Result);
+                    }
                     else Log.Say("programs: " + t.Exception.InnerException.Message);
+                    scanned = true;
+                    Appear();
                 }));
             });
         }
@@ -212,9 +285,8 @@ namespace CatLink
         {
             int first = lowest;
             for (int i = found.Count - 1; i >= 0; i--) if (!ranks.ContainsKey(found[i].Window)) ranks[found[i].Window] = --first;
+            if (!scanned) foreach (Target t in found) if (t.Path.Length > 0 && string.Equals(t.Path, settings.LastPath, StringComparison.OrdinalIgnoreCase)) ranks[t.Window] = --first;
             lowest = first;
-            found.Add(Target.Pc(new WindowInteropHelper(home).Handle));
-            ranks[found[found.Count - 1].Window] = 0;
             found.Sort(delegate (Target a, Target b)
             {
                 int g = Group(a).CompareTo(Group(b));
@@ -225,258 +297,362 @@ namespace CatLink
             if (same) for (int i = 0; i < rows.Count; i++) rows[i].Set(found[i]);
             else
             {
+                Dictionary<IntPtr, double> before = new Dictionary<IntPtr, double>();
+                for (int i = 0; i < rows.Count; i++) before[rows[i].Target.Window] = i * 56;
                 rows.Clear();
                 shelves.Rows.Clear();
                 foreach (Target t in found)
                 {
                     ProgramRow r = new ProgramRow(t);
-                    r.Click += delegate { Pick(r.Target, true); };
+                    r.Click += delegate { Pick(r.Target, r); };
                     r.MouseDoubleClick += delegate { if (go.IsEnabled) Go(); };
+                    double was;
+                    if (shown && before.TryGetValue(t.Window, out was) && was != rows.Count * 56)
+                    {
+                        TranslateTransform m = new TranslateTransform();
+                        r.RenderTransform = m;
+                        Motion.Across(m, TranslateTransform.YProperty, 0, 1, 0);
+                        Motion.To(m, TranslateTransform.YProperty, was - rows.Count * 56, 0, 320, 0);
+                    }
+                    else if (shown && !before.ContainsKey(t.Window)) Motion.Enter(r, 80, new Point(.5, .5));
                     rows.Add(r);
                     shelves.Rows.Add(r);
                 }
-                if (found.Count == 1) shelves.Rows.Insert(0, empty);
             }
             Target now = null;
             foreach (Target t in found) if (picked != null && t.Window == picked.Window && t.Whole == picked.Whole) now = t;
             string path = picked == null ? settings.LastPath : picked.Path;
             if (now == null && path.Length > 0) foreach (Target t in found) if (now == null && t.Verdict != Verdict.Blocked && string.Equals(t.Path, path, StringComparison.OrdinalIgnoreCase)) now = t;
-            Pick(now, false);
+            if (now == null) foreach (Target t in found) if (now == null && t.Verdict == Verdict.Fine) now = t;
+            Pick(now, null);
         }
 
-        void Pick(Target t, bool keep)
+        void Pick(Target t, ProgramRow clicked)
         {
+            bool other = t != null && (picked == null || picked.Window != t.Window || picked.Whole != t.Whole);
             picked = t;
             foreach (ProgramRow r in rows) r.Pick(t != null && r.Target.Window == t.Window && r.Target.Whole == t.Whole);
-            if (keep && !t.Whole)
+            if (clicked != null && !t.Whole)
             {
                 settings.LastPath = t.Path;
                 settings.Save();
             }
-            Name();
+            if (clicked != null && other && t.Shot != null) home.Scene.Grow(new Rect(clicked.Picture.TranslatePoint(new Point(), home.Scene), new Size(64, 36)), t.Shot);
+            home.Scene.Set(t, t == null ? "Start your game" : t.Program, t == null ? "It shows up here as soon as it runs." : t.Whole ? "Your friend will see this screen and use everything on it." : t.Verdict == Verdict.Careful ? t.Note + "." : "This is what your friend will see.");
+            Call(broken);
         }
 
         void Go()
         {
             if (broken) { home.OpenShare(); return; }
-            if (picked == null || !ready) return;
+            if (picked == null) return;
             Target t = picked;
             if (t.Verdict == Verdict.Careful)
-                home.Ask("Share " + t.Named + "?", (t.Whole ? "They can use everything on it: files, accounts and settings" : t.Note) + ". Only share it with someone you\u2019d leave alone at your PC.", "Share it", delegate { home.Share(t); });
+                home.Ask(go, "Share " + t.Named + "?", (t.Whole ? "They can use everything on it: files, accounts and settings" : t.Note) + ". Only share it with someone you\u2019d leave alone at your PC.", "Share anyway", delegate { home.Share(t); });
             else home.Share(t);
         }
     }
 
-    sealed class InvitePage : Page
+    sealed class Half : FrameworkElement
     {
-        readonly Letters id = new Letters(""), password = new Letters("");
-        readonly TextBlock state = Ui.Text("");
-        readonly Button copy;
-        readonly DispatcherTimer back = new DispatcherTimer();
+        public static readonly DependencyProperty TornProperty = DependencyProperty.Register("Torn", typeof(double), typeof(Half), new FrameworkPropertyMetadata(0.0, FrameworkPropertyMetadataOptions.AffectsRender));
+        readonly bool right;
 
-        public InvitePage(MainWindow home)
+        public Half(bool right)
         {
-            Add(Ui.Title("Invite your friend"), 0);
-            Add(Ui.Text("They open Cat Link, choose Play and paste this."), 8);
-            Border card = Ui.Panel(Ui.Stack(Ui.Small("Stream ID"), Ui.At(id, 0, 4, 0, 0), Ui.At(Ui.Small("Password"), 0, 20, 0, 0), Ui.At(password, 0, 4, 0, 0)), 8);
-            card.Padding = new Thickness(24, 20, 24, 24);
-            Add(card, 24);
-            copy = Add(Ui.Push("MainPush", "Copy invite", "copy", delegate
+            this.right = right;
+            IsHitTestVisible = false;
+        }
+
+        protected override void OnRender(DrawingContext d)
+        {
+            double torn = Math.Max(0, Math.Min(1, (double)GetValue(TornProperty))), w = ActualWidth - 4 * torn, h = ActualHeight, bite = 9 * Math.Max(0, 1 - 2 * torn), round = Math.Max(0, 2 * torn - 1) * 16, inner = Math.Max(bite, round);
+            if (w <= 0 || h <= 0) return;
+            StreamGeometry g = new StreamGeometry();
+            using (StreamGeometryContext c = g.Open())
             {
-                bool done = home.CopyInvite(id.Text, password.Text);
-                Ui.Label(copy, done ? "Copied" : "Try again", done ? "check" : "copy");
-                back.Stop();
-                back.Start();
-            }), 16);
-            Add(state, 24);
-            Space();
-            Add(Ui.Push("Danger", "Stop sharing", null, home.StopSharing), 32);
+                SweepDirection turn = bite > 0 ? SweepDirection.Counterclockwise : SweepDirection.Clockwise;
+                c.BeginFigure(new Point(16, 0), true, true);
+                c.LineTo(new Point(w - inner, 0), true, false);
+                if (inner > 0) c.ArcTo(new Point(w, inner), new Size(inner, inner), 0, false, turn, true, false);
+                c.LineTo(new Point(w, h - inner), true, false);
+                if (inner > 0) c.ArcTo(new Point(w - inner, h), new Size(inner, inner), 0, false, turn, true, false);
+                c.LineTo(new Point(16, h), true, false);
+                c.ArcTo(new Point(0, h - 16), new Size(16, 16), 0, false, SweepDirection.Clockwise, true, false);
+                c.LineTo(new Point(0, 16), true, false);
+                c.ArcTo(new Point(16, 0), new Size(16, 16), 0, false, SweepDirection.Clockwise, true, false);
+            }
+            g.Freeze();
+            if (right) d.PushTransform(new MatrixTransform(-1, 0, 0, 1, ActualWidth, 0));
+            d.DrawGeometry(Ui.Paint("Panel"), null, g);
+            if (torn < .5)
+                for (double y = 18; y < h - 18; y += 9) d.DrawRectangle(Ui.Paint("Ground"), null, new Rect(w - 1, y, 1, 5));
+            if (right) d.Pop();
+        }
+    }
+
+    sealed class CouchPage : Page
+    {
+        const double High = 124, Seat = 220;
+        enum View { None, Invite, Ask, Live }
+
+        readonly MainWindow home;
+        readonly Half[] halves = { new Half(false), new Half(true) };
+        readonly ToggleButton[] seats = new ToggleButton[2];
+        readonly Letters[] names = new Letters[2];
+        readonly Words[] doing = new Words[2];
+        readonly Grid[] tickets = new Grid[2], people = new Grid[2];
+        readonly Letters id = new Letters(""), first = new Letters(""), second = new Letters("");
+        readonly Slab light = new Slab("Leaf", 16);
+        readonly Grid invite = new Grid(), ask = new Grid(), live = new Grid();
+        readonly Words waiting = new Words(Ui.Text);
+        readonly Button copy, let, stop;
+        readonly Switch[] uses = { new Switch("Keyboard"), new Switch("Mouse"), new Switch("Controller") };
+        readonly Words theirs = new Words(Ui.Small);
+        readonly Roll[] facts = { new Roll(16, "Ink"), new Roll(16, "Ink"), new Roll(16, "Ink") };
+        readonly FrameworkElement way;
+        readonly DispatcherTimer back = new DispatcherTimer();
+        View view = View.None;
+        bool pressed;
+        int side = -1;
+        string password = "";
+
+        public CouchPage(MainWindow home)
+        {
+            this.home = home;
+            Grid couch = new Grid();
+            couch.Height = High;
+            couch.VerticalAlignment = VerticalAlignment.Top;
+            for (int i = 0; i < 2; i++)
+            {
+                int me = i;
+                halves[i].Width = 224;
+                halves[i].HorizontalAlignment = i == 0 ? HorizontalAlignment.Left : HorizontalAlignment.Right;
+                halves[i].RenderTransformOrigin = new Point(i == 0 ? 1 : 0, 0);
+                couch.Children.Add(halves[i]);
+            }
+            couch.Children.Add(light);
+            for (int i = 0; i < 2; i++)
+            {
+                int me = i;
+                tickets[i] = new Grid();
+                tickets[i].Children.Add(i == 0 ? Ui.Stack(Ui.Small("Stream ID"), Ui.At(id, 0, 8, 0, 0)) : Ui.Stack(Ui.Small("Password"), Ui.At(first, 0, 8, 0, 0), Ui.At(second, 0, 4, 0, 0)));
+                people[i] = new Grid();
+                names[i] = new Letters(i == 0 ? "You" : "");
+                names[i].Dress(36, Ui.Display, FontWeights.Bold);
+                names[i].MaxWidth = 180;
+                names[i].HorizontalAlignment = HorizontalAlignment.Left;
+                names[i].VerticalAlignment = VerticalAlignment.Bottom;
+                doing[i] = new Words(delegate (string s) { TextBlock t = Ui.Small(s); if (s == "Playing") t.Foreground = Ui.Paint("Ground"); return t; });
+                people[i].Children.Add(doing[i]);
+                people[i].Children.Add(names[i]);
+                people[i].Opacity = 0;
+                Grid both = new Grid();
+                both.Width = 180;
+                both.Height = High - 36;
+                both.Children.Add(tickets[i]);
+                both.Children.Add(people[i]);
+                ToggleButton b = seats[i] = new ToggleButton();
+                b.Style = Ui.Dress("Seat");
+                b.Width = Seat;
+                b.HorizontalAlignment = i == 0 ? HorizontalAlignment.Left : HorizontalAlignment.Right;
+                b.Content = both;
+                b.IsHitTestVisible = b.Focusable = false;
+                b.Click += delegate
+                {
+                    b.IsChecked = me == side;
+                    if (me != side) home.Pass();
+                };
+                couch.Children.Add(b);
+            }
+            foreach (Letters l in new Letters[] { id, first, second })
+            {
+                l.Dress(18, Ui.Plain, FontWeights.Normal);
+                l.HorizontalAlignment = HorizontalAlignment.Left;
+            }
+            Grid under = new Grid();
+            under.Margin = new Thickness(0, High, 0, 0);
+
+            copy = Ui.At(Ui.Push("MainPush", "Copy invite", null, Copy), 0, 16, 0, 0);
+            Stack(invite, copy, Ui.At(waiting, 0, 16, 0, 0));
             back.Interval = TimeSpan.FromSeconds(2.5);
-            back.Tick += delegate { back.Stop(); Ui.Label(copy, "Copy invite", "copy"); };
+            back.Tick += delegate { back.Stop(); Ui.Label(copy, "Copy invite", null); };
+
+            let = Ui.At(Ui.Push("MainPush", "Let them play", null, delegate { pressed = true; home.Admit(true); }), 0, 16, 0, 0);
+            Stack(ask, let, Ui.At(Ui.Columns(8, Ui.Push("Quiet", "Watch only", null, delegate { home.Admit(false); }), Ui.Push("Quiet", "Deny", null, home.Decline)), 0, 8, 0, 0), Ui.At(Ui.Small("Ctrl+Shift+F9 lets them play without leaving the game."), 0, 16, 0, 0));
+
+            string[] labels = { "Delay", "Picture", "Connection" };
+            FrameworkElement[] cells = new FrameworkElement[3];
+            for (int i = 0; i < 3; i++) cells[i] = Ui.Stack(Ui.Small(labels[i]), facts[i]);
+            way = cells[2];
+            for (int i = 0; i < 3; i++) uses[i].Click += delegate { home.SetInputs(uses[0].IsChecked == true, uses[1].IsChecked == true, uses[2].IsChecked == true); };
+            Stack(live, Ui.At(Ui.Small("Ctrl+Shift+F9 switches who plays without leaving the game."), 0, 12, 0, 0), Ui.At(Ui.Columns(8, cells), 0, 28, 0, 0), Ui.At(theirs, 0, 28, 0, 0), Ui.Columns(8, uses));
+
+            foreach (Grid g in new Grid[] { invite, ask, live })
+            {
+                g.Opacity = 0;
+                g.Visibility = Visibility.Hidden;
+                under.Children.Add(g);
+            }
+            Grid all = new Grid();
+            all.Children.Add(couch);
+            all.Children.Add(under);
+            Fill(all, 0);
+            stop = Add(Ui.Push("Quiet", "Stop sharing", null, home.StopSharing), 16);
+        }
+
+        static void Stack(Grid g, params UIElement[] parts) { g.Children.Add(Ui.Stack(parts)); }
+
+        void Copy()
+        {
+            bool done = home.CopyInvite(id.Text, password);
+            Ui.Label(copy, done ? "Copied" : "Try again", done ? "check" : null);
+            back.Stop();
+            back.Start();
         }
 
         public override void Close() { back.Stop(); }
 
-        public override void Tell(ShareState s)
+        static Rect Place(int side) { return new Rect(side == 0 ? 0 : 228, 0, Seat, High); }
+
+        void Turn(View to)
         {
-            id.Text = s.Id;
-            password.Text = s.Password;
-            state.Text = Ui.Tidy(s.OldFriend ? "Your friend tried the old web page. They need the Cat Link app now." : s.Stage == Stage.Starting ? "Getting the stream ready." : "Waiting for your friend to join.");
-        }
-    }
-
-    sealed class AskPage : Page
-    {
-        readonly TextBlock title = Ui.Title(""), text = Ui.Text("");
-
-        public AskPage(MainWindow home)
-        {
-            Add(new Even(title), 0);
-            Add(text, 8);
-            Add(Ui.Push("MainPush", "Let them play", "pad", delegate { home.Admit(true); }), 32);
-            Add(Ui.Push("Quiet", "Only let them watch", "eye", delegate { home.Admit(false); }), 8);
-            Add(Ui.Small("Ctrl+Shift+F9 lets them play from inside the game."), 16);
-            Space();
-            Add(Ui.Push("Danger", "Say no", null, home.Decline), 32);
-        }
-
-        public override void Tell(ShareState s)
-        {
-            title.Text = Ui.Tidy(s.Friend + " wants to join");
-            text.Text = Ui.Tidy(s.Target.Whole ? "They\u2019ll see this screen and can use everything on it." : "They\u2019ll see and control " + s.Target.Program + ", nothing else on this PC.");
-        }
-    }
-
-    sealed class Seats : Border
-    {
-        readonly Border light = new Border();
-        readonly TranslateTransform slide = new TranslateTransform();
-        readonly ToggleButton[] halves = new ToggleButton[2];
-        readonly Letters[] names = new Letters[2], doing = new Letters[2];
-        int now = -1;
-
-        public event Action Passed;
-
-        public Seats()
-        {
-            Background = Ui.Paint("Panel");
-            CornerRadius = new CornerRadius(20);
-            Padding = new Thickness(8);
-            Height = 112;
-            light.Background = Ui.Paint("Seat");
-            light.BorderBrush = Ui.Paint("Edge");
-            light.BorderThickness = new Thickness(1);
-            light.CornerRadius = new CornerRadius(12);
-            light.HorizontalAlignment = HorizontalAlignment.Left;
-            light.RenderTransform = slide;
-            Grid all = new Grid(), sides = new Grid();
+            View was = view;
+            view = to;
+            bool moves = was != View.None, together = to != View.Invite, tears = moves && together == (was == View.Invite);
             for (int i = 0; i < 2; i++)
             {
-                int me = i;
-                names[i] = new Letters(i == 0 ? "You" : "");
-                names[i].Dress(24, Ui.Display, FontWeights.Bold);
-                names[i].HorizontalAlignment = HorizontalAlignment.Center;
-                names[i].MaxWidth = 176;
-                doing[i] = new Letters("");
-                doing[i].Dress(13.33, Ui.Plain, FontWeights.Normal);
-                doing[i].HorizontalAlignment = HorizontalAlignment.Center;
-                ToggleButton b = new ToggleButton();
-                b.Style = Ui.Dress("Part");
-                b.Content = Ui.Stack(names[i], Ui.At(doing[i], 0, 8, 0, 0));
-                b.Click += delegate
+                if (tears) Motion.To(halves[i], Half.TornProperty, null, together ? 1 : 0, 520, 0);
+                else if (!moves) halves[i].SetValue(Half.TornProperty, together ? 1.0 : 0.0);
+                if (tears && together) Rip(halves[i], i == 0 ? -1 : 1);
+                Motion.Show(tickets[i], !together, together ? 0 : 120);
+                Motion.Show(people[i], together, together ? 180 : 0);
+                seats[i].IsHitTestVisible = seats[i].Focusable = to == View.Live;
+            }
+            Grid[] sets = { invite, ask, live };
+            for (int i = 0; i < 3; i++)
+            {
+                bool on = i == (int)to - 1;
+                if (!on) { if (sets[i].IsHitTestVisible) Motion.Show(sets[i], false, 0); continue; }
+                sets[i].BeginAnimation(OpacityProperty, null);
+                sets[i].Visibility = Visibility.Visible;
+                sets[i].Opacity = 1;
+                sets[i].IsHitTestVisible = true;
+                if (!moves) continue;
+                int k = 0;
+                foreach (FrameworkElement e in ((StackPanel)sets[i].Children[0]).Children) Motion.Enter(e, 120 + k++ * 45, new Point(.5, .5));
+            }
+            if (moves) Ui.Settle(this, 300);
+            Motion.Show(stop, to != View.Ask, to == View.Ask ? 0 : 160);
+            if (to != View.Live)
+            {
+                side = -1;
+                Motion.To(light, OpacityProperty, null, 0, 160, 0);
+                for (int i = 0; i < 2; i++) { Motion.Tint(seats[i], "Ink", 160, 0); seats[i].IsChecked = false; doing[i].Text = ""; }
+            }
+        }
+
+        static void Rip(Half h, int way)
+        {
+            RotateTransform r = new RotateTransform();
+            TranslateTransform t = new TranslateTransform();
+            TransformGroup g = new TransformGroup();
+            g.Children.Add(r);
+            g.Children.Add(t);
+            h.RenderTransform = g;
+            double[] when = { 0, .28, .62, 1 }, turn = { 0, 2.2, -.5, 0 }, off = { 0, 9, -2, 0 }, fall = { 0, 7, -1, 0 };
+            DoubleAnimationUsingKeyFrames a = new DoubleAnimationUsingKeyFrames(), x = new DoubleAnimationUsingKeyFrames(), y = new DoubleAnimationUsingKeyFrames();
+            KeySpline soft = new KeySpline(.3, 0, .2, 1);
+            for (int i = 0; i < 4; i++)
+            {
+                KeyTime at = KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(when[i] * 620));
+                a.KeyFrames.Add(new SplineDoubleKeyFrame(turn[i] * way, at, soft));
+                x.KeyFrames.Add(new SplineDoubleKeyFrame(off[i] * way, at, soft));
+                y.KeyFrames.Add(new SplineDoubleKeyFrame(fall[i], at, soft));
+            }
+            r.BeginAnimation(RotateTransform.AngleProperty, a);
+            t.BeginAnimation(TranslateTransform.XProperty, x);
+            t.BeginAnimation(TranslateTransform.YProperty, y);
+        }
+
+        void Give(bool theirs)
+        {
+            int to = theirs ? 1 : 0;
+            if (to == side) return;
+            bool fresh = side < 0, handed = fresh && pressed && theirs;
+            side = to;
+            pressed = false;
+            Rect at = Place(to);
+            if (fresh)
+            {
+                light.BeginAnimation(OpacityProperty, null);
+                light.Opacity = 1;
+                if (handed)
                 {
-                    b.IsChecked = me == now;
-                    if (me != now && Passed != null) Passed();
-                };
-                Ui.Column(sides, new GridLength(1, GridUnitType.Star));
-                Grid.SetColumn(b, i);
-                sides.Children.Add(b);
-                halves[i] = b;
+                    light.Put(new Rect(0, High + 16, 448, 56));
+                    light.Move(at, 620);
+                }
+                else
+                {
+                    Rect small = at;
+                    small.Inflate(-10, -6);
+                    light.Put(small);
+                    light.Move(at, 320);
+                    Motion.To(light, OpacityProperty, 0, 1, 220, 0);
+                }
             }
-            all.Children.Add(light);
-            all.Children.Add(sides);
-            Child = all;
-            sides.LayoutUpdated += delegate { if (now >= 0 && light.Width != halves[now].ActualWidth) Place(true); };
-        }
-
-        public void Set(string friend, bool theirs)
-        {
-            names[1].Text = friend;
-            int side = theirs ? 1 : 0;
-            if (side == now) return;
-            bool first = now < 0;
-            now = side;
+            else light.Move(at, 460);
             for (int i = 0; i < 2; i++)
             {
-                bool on = i == side;
-                halves[i].IsChecked = on;
-                halves[i].Foreground = Ui.Paint(on ? "OnSeat" : "Soft");
+                bool on = i == to;
+                seats[i].IsChecked = on;
+                Motion.Tint(seats[i], on ? "Ground" : "Ink", 180, on ? (handed ? 260 : fresh ? 0 : 140) : 40);
                 doing[i].Text = on ? "Playing" : "Watching";
-                Ui.AutoSay(halves[i], names[i].Text + (on ? ", playing" : ", watching. Hand over the controls"));
+                Ui.AutoSay(seats[i], names[i].Text + (on ? ", playing" : ", watching. Hand over the controls"));
             }
-            Place(first);
-        }
-
-        void Place(bool still)
-        {
-            if (now < 0 || halves[now].ActualWidth <= 0) return;
-            light.Width = halves[now].ActualWidth;
-            Motion.Slide(slide, halves[now].TranslatePoint(new Point(), (UIElement)halves[now].Parent).X, still);
-        }
-    }
-
-    sealed class LivePage : Page
-    {
-        readonly MainWindow home;
-        readonly TextBlock title = Ui.Title(""), text = Ui.Text(""), seen = Ui.Text("");
-        readonly Seats seats = new Seats();
-        readonly Letters[] facts = new Letters[3];
-        readonly Glyph sign = new Glyph("eye", 20, "Soft");
-        readonly ToggleButton[] inputs = new ToggleButton[3];
-        readonly FrameworkElement way;
-        readonly Button pads;
-
-        public LivePage(MainWindow home)
-        {
-            this.home = home;
-            title.TextWrapping = TextWrapping.NoWrap;
-            title.TextTrimming = TextTrimming.CharacterEllipsis;
-            Add(title, 0);
-            Add(text, 8);
-            seats.Passed += home.Pass;
-            Add(seats, 24);
-            Add(Ui.Small("Ctrl+Shift+F9 switches from inside the game."), 8);
-            string[] labels = { "Ping", "Picture", "Connection" };
-            FrameworkElement[] cells = new FrameworkElement[3];
-            for (int i = 0; i < 3; i++)
-            {
-                facts[i] = new Letters("\u2013");
-                cells[i] = Ui.Stack(Ui.Small(labels[i]), Ui.At(facts[i], 0, 4, 0, 0));
-            }
-            way = cells[2];
-            Add(Ui.Columns(8, cells), 24);
-            sign.VerticalAlignment = VerticalAlignment.Top;
-            seen.MaxWidth = 400;
-            Add(Ui.Line(Ui.At(sign, 0, 4, 8, 0), seen), 16);
-            string[] names = { "Keyboard", "Mouse", "Controller" }, icons = { "keyboard", "mouse", "pad" };
-            for (int i = 0; i < 3; i++)
-            {
-                ToggleButton b = new ToggleButton();
-                b.Style = Ui.Dress("Chip");
-                b.Content = new Tag(names[i], icons[i]);
-                b.Click += delegate { home.SetInputs(inputs[0].IsChecked == true, inputs[1].IsChecked == true, inputs[2].IsChecked == true); Paint(); };
-                Ui.AutoSay(b, names[i]);
-                inputs[i] = b;
-            }
-            Add(Ui.Stack(Ui.At(Ui.Small("Your friend can use"), 0, 0, 0, 8), Ui.Columns(8, inputs)), 32);
-            pads = Add(Ui.Push("Quiet", "Change controller buttons", null, home.EditPad), 16);
-            Space();
-            Add(Ui.Push("Danger", "Stop sharing", null, home.StopSharing), 32);
-        }
-
-        void Paint()
-        {
-            foreach (ToggleButton b in inputs) ((Tag)b.Content).Tint(b.IsChecked == true ? "Leaf" : "Soft");
-            pads.IsEnabled = inputs[2].IsChecked == true;
         }
 
         public override void Tell(ShareState s)
         {
-            title.Text = s.Playing ? s.Friend + " is playing" : "You\u2019re playing";
-            text.Text = Ui.Tidy(s.Away ? "Paused until you\u2019re back in the game." : s.Playing ? "Your own keys still work too." : s.Friend + " is watching.");
-            seats.Set(s.Friend, s.Playing);
-            facts[0].Text = s.Up && s.Ping > 0 ? s.Ping + " ms" : "\u2013";
-            facts[1].Text = s.Up && s.Fps > 0 ? s.Fps + " fps, " + Math.Max(1, (s.Kbps + 500) / 1000) + " Mb/s" : "\u2013";
-            facts[2].Text = !s.Up ? "Opening" : s.Relayed ? "Relayed" : "Direct";
-            Ui.Tip(way, !s.Up ? "Opening a line between your PCs." : s.Relayed ? "Your networks don\u2019t allow a direct line, so a VDO.Ninja server passes everything on. That adds delay. A VPN on either PC is the usual reason." : "Straight from this PC to theirs.");
-            sign.Kind = s.Bad ? "x" : s.Good ? "check" : "eye";
-            sign.Paint = s.Bad ? "Wrong" : s.Good ? "Leaf" : "Soft";
-            seen.Text = Ui.Tidy(s.Seen + ".");
-            seen.Foreground = Ui.Paint(s.Bad ? "Wrong" : "Soft");
-            inputs[0].IsChecked = s.Keyboard;
-            inputs[1].IsChecked = s.Mouse;
-            inputs[2].IsChecked = s.Controller;
-            Paint();
+            View now = s.Stage == Stage.Asking ? View.Ask : s.Stage == Stage.Together ? View.Live : View.Invite;
+            if (s.Friend.Length > 0 && names[1].Text != s.Friend)
+            {
+                names[1].Text = s.Friend;
+                bool wide = Ui.Wide(s.Friend, 36, Ui.Display, FontWeights.Bold) > 178;
+                names[1].Dress(wide ? 24 : 36, Ui.Display, FontWeights.Bold);
+                names[1].Wraps = wide;
+            }
+            if (now != view) Turn(now);
+            string game = s.Target == null ? "" : s.Target.Whole ? "this whole PC" : s.Target.Program, title = s.Target == null ? "" : s.Target.Program;
+            if (now == View.Invite)
+            {
+                if (s.Id.Length > 0) id.Text = s.Id;
+                password = s.Password;
+                string[] p = s.Password.Split('-');
+                if (p.Length == 6)
+                {
+                    first.Text = string.Join("-", p, 0, 3);
+                    second.Text = string.Join("-", p, 3, 3);
+                }
+                copy.IsEnabled = s.Id.Length > 0;
+                home.Scene.Set(s.Target, title, "Send your friend this invite.");
+                waiting.Text = s.OldFriend ? "Your friend tried the old web page. They need the Cat Link app now." : s.Stage == Stage.Waiting ? "Waiting for your friend. They open Cat Link, choose Play and paste it." : "Preparing the stream.";
+            }
+            else if (now == View.Ask) home.Scene.Set(s.Target, s.Friend + " wants to join", s.Target.Whole ? "They\u2019ll see this screen and can use everything on it." : "They\u2019ll see and control " + game + ", nothing else.");
+            else
+            {
+                Give(s.Playing);
+                home.Scene.Set(s.Target, title, s.Away ? "Paused until you\u2019re back in the game." : s.Bad || !s.Good || s.Mute ? s.Seen + "." : s.Friend + " sees the picture." + (s.Playing ? " Your own keys still work too." : ""));
+                facts[0].Text = s.Up && s.Ping > 0 ? s.Ping + " ms" : "\u2013";
+                facts[1].Text = s.Up && s.Fps > 0 ? (s.Lines > 0 ? s.Lines + "p, " : "") + s.Fps + " fps" : "\u2013";
+                facts[2].Text = !s.Up ? "Opening" : s.Relayed ? "Relayed" : "Direct";
+                Ui.Tip(way, !s.Up ? "Connecting your PCs." : s.Relayed ? "Your networks don\u2019t allow a direct connection, so everything goes through a VDO.Ninja server. That adds delay. A VPN on one of the PCs is the usual reason." : "Directly from this PC to theirs.");
+                Ui.Tip((FrameworkElement)facts[1].Parent, "What " + s.Friend + " sees right now. On a weak connection it gets softer to stay smooth.");
+                theirs.Text = s.Friend + " can use";
+                uses[0].IsChecked = s.Keyboard;
+                uses[1].IsChecked = s.Mouse;
+                uses[2].IsChecked = s.Controller;
+            }
         }
     }
 
@@ -494,14 +670,14 @@ namespace CatLink
             this.map = map;
             this.changed = changed;
             Add(Ui.Title("Controller buttons"), 0);
-            Add(Ui.Text("What each one presses in " + program + ". Pick one, then press a key or click."), 8);
+            Add(Ui.Text("Pick a button, then press the key or mouse button it should use in " + program + "."), 8);
             Shelves list = new Shelves(48);
             list.MinHeight = 160;
             foreach (string c in KeyMap.PadControls)
             {
                 string control = c;
                 ToggleButton b = new ToggleButton();
-                b.Style = Ui.Dress("Row");
+                b.Style = Ui.Dress("RowUp");
                 b.Height = 48;
                 Letters key = new Letters("");
                 key.HorizontalAlignment = HorizontalAlignment.Right;
@@ -515,8 +691,8 @@ namespace CatLink
                 list.Rows.Add(b);
             }
             Fill(list, 24);
-            clear = Ui.Push("Quiet", "Clear this one", null, delegate { Set(""); });
-            Button reset = Ui.Push("Quiet", "Reset all", null, delegate
+            clear = Ui.Push("QuietUp", "Clear", null, delegate { Set(""); });
+            Button reset = Ui.Push("QuietUp", "Reset all", null, delegate
             {
                 map.Clear();
                 foreach (KeyValuePair<string, string> p in KeyMap.DefaultPad()) map[p.Key] = p.Value;
@@ -576,55 +752,87 @@ namespace CatLink
     sealed class PlayPage : Page
     {
         readonly Field name, id, password;
-        readonly Button go, paste;
+        readonly Button go;
         readonly DispatcherTimer back = new DispatcherTimer();
         readonly MainWindow home;
+        readonly string why, more;
+        static string used = "";
+        bool filled;
+        int cameBy = -1000;
 
-        public PlayPage(MainWindow home, string known, string lastId, string lastPassword, string why, string more, bool calm)
+        public PlayPage(MainWindow home, string known, string lastId, string lastPassword, string why, string more)
         {
             this.home = home;
-            Add(Ui.Title("Join a friend"), 0);
-            if (!string.IsNullOrEmpty(why))
-            {
-                TextBlock head = Ui.Text(why), detail = Ui.Small(more);
-                head.Foreground = detail.Foreground = Ui.Paint("Ink");
-                Border trouble = Ui.Panel(Ui.Stack(head, detail), 8);
-                trouble.Padding = new Thickness(16, 12, 16, 12);
-                trouble.Background = Ui.Paint(calm ? "Panel" : "WrongBack");
-                Add(trouble, 16);
-            }
+            this.why = why;
+            this.more = more;
             name = new Field("Your name", 24, delegate (string s) { return Codec.Clean(s, 24).Length == 0 ? "Your friend sees this name when you join." : null; });
             id = new Field("Stream ID", 200, delegate (string s) { return Invite.CleanId(s).Length == Invite.IdLength ? null : "It has " + Invite.IdLength + " letters and numbers."; });
             password = new Field("Password", 200, delegate (string s) { return Invite.CleanPassword(s).Length == Invite.PasswordLength ? null : "It has " + Invite.PasswordLength + " letters and numbers."; });
             name.Text = known;
             id.Text = lastId;
             password.Text = lastPassword;
-            foreach (Field f in new Field[] { name, id, password }) f.Entered += Go;
+            name.Box.Width = id.Box.Width = 220;
+            name.Box.HorizontalAlignment = id.Box.HorizontalAlignment = HorizontalAlignment.Left;
+            foreach (Field f in new Field[] { name, id, password })
+            {
+                f.Entered += Go;
+                f.Changed += delegate { back.Stop(); Call(); };
+            }
             DataObject.AddPastingHandler(id.Box, Pasting);
             DataObject.AddPastingHandler(password.Box, Pasting);
-            Add(name, 24);
-            paste = Add(Ui.Push("Quiet", "Paste invite", "copy", Paste), 12);
-            back.Interval = TimeSpan.FromSeconds(3);
-            back.Tick += delegate { back.Stop(); Ui.Label(paste, "Paste invite", "copy"); };
-            Add(id, 24);
-            Add(password, 12);
+            Add(id, 0);
+            Add(password, 20);
+            Add(name, 20);
             Space();
-            go = Add(Ui.Push("MainPush", string.IsNullOrEmpty(why) || lastId.Length == 0 ? "Join" : "Join again", null, Go), 16);
-            Loaded += delegate { if (name.Text.Length == 0) name.Box.Focus(); else if (id.Text.Length > 0) go.Focus(); };
+            go = Add(Ui.Push("MainPush", "Join", null, Go), 16);
+            back.Interval = TimeSpan.FromSeconds(3);
+            back.Tick += delegate { back.Stop(); Call(); };
+            home.Activated += Awake;
+            Loaded += delegate { if (!Look()) Call(); };
+            Say();
+            Call();
         }
 
-        public string Id { get { return id.Text; } }
+        void Say()
+        {
+            if (filled) home.Scene.Set(null, "Join a friend", "Invite filled in. Press Join, then your friend has to allow it.");
+            else if (!string.IsNullOrEmpty(why)) home.Scene.Set(null, why, more ?? "");
+            else if (Ready) home.Scene.Set(null, "Join a friend", "Press Join to get back in, or copy a new invite.");
+            else home.Scene.Set(null, "Join a friend", "Copy the invite they sent you and it fills in here.");
+        }
 
-        public string Password { get { return password.Text; } }
+        bool Ready { get { return Invite.CleanId(id.Text).Length > 0 || Invite.CleanPassword(password.Text).Length > 0; } }
+
+        void Call() { if (!back.IsEnabled) Ui.Label(go, Ready ? "Join" : "Paste invite", null); }
+
+        void Awake(object sender, EventArgs e) { Look(); }
+
+        static string Copied()
+        {
+            try { return Clipboard.ContainsText() ? Clipboard.GetText() : ""; }
+            catch (System.Runtime.InteropServices.COMException) { return ""; }
+        }
+
+        bool Look()
+        {
+            string text = Copied(), i, p;
+            if (text.Length == 0 || text.Length > 4000 || !Invite.Read(text, out i, out p) || i == used || i == Invite.CleanId(id.Text)) return false;
+            cameBy = Environment.TickCount;
+            return Take(text);
+        }
 
         bool Take(string text)
         {
             string i, p;
             if (!Invite.Read(text, out i, out p)) return false;
+            filled = true;
             id.Text = i;
             password.Text = Invite.Space(p);
             id.Check();
             password.Check();
+            foreach (Field f in new Field[] { id, password }) Motion.To(f.Box, OpacityProperty, 0, 1, 420, 0);
+            Say();
+            Call();
             if (name.Text.Length == 0) name.Box.Focus();
             else go.Focus();
             return true;
@@ -636,26 +844,34 @@ namespace CatLink
             if (text != null && Take(text)) e.CancelCommand();
         }
 
-        void Paste()
+        public override void Close()
         {
-            string text = "";
-            try { text = Clipboard.GetText(); }
-            catch (System.Runtime.InteropServices.COMException) { }
             back.Stop();
-            bool done = Take(text);
-            Ui.Label(paste, done ? "Pasted" : "Copy your friend\u2019s message first", done ? "check" : "x");
-            back.Start();
+            home.Activated -= Awake;
         }
-
-        public override void Close() { back.Stop(); }
 
         void Go()
         {
-            bool a = name.Check(), b = id.Check(), c = password.Check();
-            if (!a) name.Box.Focus();
-            else if (!b) id.Box.Focus();
-            else if (!c) password.Box.Focus();
-            else home.Join(Codec.Clean(name.Text, 24), Invite.CleanId(id.Text), Invite.CleanPassword(password.Text));
+            if (Environment.TickCount - cameBy < 400) return;
+            if (!Ready)
+            {
+                if (Take(Copied())) return;
+                back.Stop();
+                back.Start();
+                Ui.Label(go, "Copy the invite first", null);
+                Motion.Shake(go);
+                return;
+            }
+            bool a = id.Check(), b = password.Check(), c = name.Check();
+            foreach (Field f in new Field[] { id, password, name }) f.Refuse();
+            if (!a) id.Box.Focus();
+            else if (!b) password.Box.Focus();
+            else if (!c) name.Box.Focus();
+            else
+            {
+                used = Invite.CleanId(id.Text);
+                home.Join(Codec.Clean(name.Text, 24), used, Invite.CleanPassword(password.Text));
+            }
         }
     }
 
@@ -699,7 +915,7 @@ namespace CatLink
                 for (int i = 0; i < parts.Length; i++)
                 {
                     parts[i].Child = null;
-                    parts[i].Background = Ui.Paint(i < now ? "Leaf" : i == now && Motion.Calm ? "HalfLeaf" : "Front");
+                    parts[i].Background = Ui.Paint(i < now ? "Leaf" : "Front");
                 }
                 if (now >= 0) Run();
             }
@@ -707,38 +923,35 @@ namespace CatLink
 
         void Run()
         {
-            if (Motion.Calm || parts[now].ActualWidth <= 0) return;
+            if (parts[now].ActualWidth <= 0) return;
             parts[now].Child = bit;
             DoubleAnimation a = new DoubleAnimation(-Bit, parts[now].ActualWidth, TimeSpan.FromSeconds(1.2));
             SineEase e = new SineEase();
             e.EasingMode = EasingMode.EaseInOut;
             a.EasingFunction = e;
             a.RepeatBehavior = RepeatBehavior.Forever;
-            Timeline.SetDesiredFrameRate(a, 60);
             at.BeginAnimation(TranslateTransform.XProperty, a);
         }
     }
 
     sealed class JoinPage : Page
     {
-        readonly TextBlock title = Ui.Title(""), text = Ui.Text("");
+        readonly MainWindow home;
         readonly Steps steps = new Steps();
         readonly Button back, leave;
 
         public JoinPage(MainWindow home)
         {
-            Add(new Even(title), 0);
-            Add(text, 8);
-            Add(steps, 24);
-            back = Add(Ui.Push("MainPush", "Back to the game", "pad", home.BackToGame), 24);
+            this.home = home;
+            Add(steps, 12);
+            back = Add(Ui.Push("MainPush", "Back to the game", null, home.BackToGame), 24);
             Space();
             leave = Add(Ui.Push("Quiet", "Cancel", null, home.LeaveGame), 32);
         }
 
         public void Say(Way way, string head, string detail)
         {
-            title.Text = Ui.Tidy(head);
-            text.Text = Ui.Tidy(detail);
+            home.Scene.Set(null, head, detail);
             steps.Now = way == Way.In ? -1 : way == Way.Asking ? 2 : way == Way.Opening ? 0 : 1;
             back.Visibility = way == Way.In ? Visibility.Visible : Visibility.Hidden;
             Ui.Label(leave, way == Way.In || way == Way.Lost ? "Leave the game" : "Cancel", null);

@@ -19,30 +19,34 @@ namespace CatLink
 {
     sealed class MainWindow : Window
     {
-        const double Room = 8;
+        const double Wide = 496, High = 753, Tall = 312, Low = 190;
 
+        public readonly Scene Scene = new Scene();
         readonly Settings settings = Settings.Load();
-        readonly Segments sides = new Segments("Share", "Play");
-        readonly Border place = new Border();
+        readonly Segments sides = new Segments("Ground", "Share", "Play");
         readonly ScrollViewer view = new ScrollViewer();
-        readonly Grid all = new Grid(), front = new Grid();
+        readonly Grid front = new Grid(), all = new Grid(), place = new Grid();
         readonly Button update, more;
         readonly DropMenu menu;
+        readonly Button pads;
         Page page;
         Share share;
         Visit visit;
         ShareState state = new ShareState();
+        Target queued;
         Toast toast;
         Newer newer;
-        Border sheet;
+        Sheet sheet;
         string lastId = "", lastPassword = "", crash;
         int joined;
-        bool visiting, stale, opened, updating, closing;
+        bool visiting, stale, opened, updating, closing, ready;
+        System.Threading.Timer lift;
         IntPtr me;
 
         public MainWindow()
         {
             Title = "Cat Link";
+            FocusVisualStyle = null;
             Application.Current.Resources.MergedDictionaries.Add(Ui.Theme);
             Background = Ui.Paint("Ground");
             Foreground = Ui.Paint("Ink");
@@ -51,56 +55,66 @@ namespace CatLink
             UseLayoutRounding = true;
             ResizeMode = ResizeMode.CanMinimize;
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
-            Width = 496;
-            Height = Math.Min(792, SystemParameters.WorkArea.Height - 16);
+            SizeToContent = SizeToContent.WidthAndHeight;
             using (Stream s = System.Reflection.Assembly.GetExecutingAssembly().GetManifestResourceStream("CatLink.ico")) Icon = BitmapFrame.Create(s, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
 
-            sides.Width = 208;
-            sides.HorizontalAlignment = HorizontalAlignment.Left;
+            sides.Width = 184;
+            sides.Height = 44;
             sides.Pick(settings.Plays ? 1 : 0, true);
             sides.Picked += delegate (int i)
             {
                 settings.Plays = i == 1;
                 settings.Save();
-                Home(null, null, true);
+                Home(null, null, i == 1 ? 1 : -1);
             };
-            update = Ui.Push("Quiet", "Update", "down", BeginUpdate);
+            update = Ui.Push("Solid", "Update", null, BeginUpdate);
             update.Padding = new Thickness(16, 0, 16, 0);
+            update.Margin = new Thickness(0, 0, 8, 0);
             update.Visibility = Visibility.Hidden;
-            ((Tag)update.Content).Tint("Leaf");
-            more = Ui.Push("Bare", "", "more", delegate { menu.Turn(); });
-            more.Width = 48;
-            more.MinHeight = 48;
-            more.Margin = new Thickness(8, 0, -12, 0);
+            more = Ui.Push("Solid", "", "more", delegate { menu.Turn(); });
             Ui.AutoSay(more, "Menu");
             Ui.Tip(more, "Menu");
             menu = new DropMenu(more);
-            menu.Line("Check for updates", "reload", delegate { Look(true); });
-            menu.Line("Show the log", "page", ShowLog);
+            pads = menu.Line("Controller buttons", EditPad);
+            pads.Visibility = Visibility.Collapsed;
+            Button look = menu.Line("Check for updates", null);
+            look.Click += delegate { Look(true); };
+            menu.First = look;
+            menu.Line("Show the log", ShowLog);
             menu.Note("Cat Link " + Program.Version);
             DockPanel head = new DockPanel();
             head.LastChildFill = false;
+            head.VerticalAlignment = VerticalAlignment.Top;
+            head.Margin = new Thickness(24, 12, 24, 0);
             DockPanel.SetDock(sides, Dock.Left);
             DockPanel.SetDock(more, Dock.Right);
             DockPanel.SetDock(update, Dock.Right);
             head.Children.Add(sides);
             head.Children.Add(more);
             head.Children.Add(update);
-            view.Style = Ui.Dress("Glide");
-            view.Content = place;
-            view.SizeChanged += delegate { place.MinHeight = Math.Max(0, view.ActualHeight - Room * 2); Fit(); };
+
+            front.Width = Wide;
+            front.Height = Math.Min(High, SystemParameters.WorkArea.Height - SystemParameters.WindowCaptionHeight - 32);
+            Scene.Height = Math.Max(Low, Math.Min(Tall, Tall - High + front.Height));
+            Scene.VerticalAlignment = VerticalAlignment.Top;
             Ui.Row(all, GridLength.Auto);
             Ui.Row(all, new GridLength(1, GridUnitType.Star));
-            all.Margin = new Thickness(24, 8, 24, 24);
-            view.Margin = new Thickness(-Room, 32 - Room, -Room, -Room);
-            place.Margin = new Thickness(Room);
-            Grid.SetRow(view, 1);
+            Grid.SetRow(place, 1);
+            place.Margin = new Thickness(24, 12, 24, 24);
+            all.Children.Add(Scene);
+            all.Children.Add(place);
             all.Children.Add(head);
-            all.Children.Add(view);
-            front.Children.Add(all);
+            all.MinHeight = front.Height;
+            view.Style = Ui.Dress("Glide");
+            view.Padding = new Thickness(0, 0, 4, 0);
+            view.Content = all;
+            front.Children.Add(view);
+            front.Children.Add(Tips.Board(this));
             Content = front;
-            if (Program.CrashedBefore()) crash = "Cat Link closed itself last time. The reason is in \u201CCat Link last error.txt\u201D, next to the app.";
-            Activated += delegate { if (stale) Refresh(); };
+            if (Program.CrashedBefore()) crash = "Cat Link crashed last time. The details are in \u201CCat Link last error.txt\u201D, next to the app.";
+            Activated += delegate { Watch(); if (stale) Refresh(); };
+            Deactivated += delegate { Watch(); };
+            StateChanged += delegate { Watch(); };
         }
 
         protected override void OnSourceInitialized(EventArgs e)
@@ -112,14 +126,34 @@ namespace CatLink
             Caption.Black(me);
             Ui.Crisp(this, source.CompositionTarget.TransformToDevice.M11);
             Ui.Crisp(menu.Board, source.CompositionTarget.TransformToDevice.M11);
+            Veil(true);
+            lift = new System.Threading.Timer(delegate { Veil(false); }, null, 1500, System.Threading.Timeout.Infinite);
+            Home(null, null, 0);
+        }
+
+        void Veil(bool on)
+        {
+            int hidden = on ? 1 : 0;
+            Native.DwmSetWindowAttribute(me, 13, ref hidden, 4);
+        }
+
+        public void Open(Action play)
+        {
+            if (opened) { play(); return; }
+            opened = true;
+            UpdateLayout();
+            Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(delegate
+            {
+                lift.Dispose();
+                Veil(false);
+                Scene.Go();
+                play();
+            }));
         }
 
         protected override void OnContentRendered(EventArgs e)
         {
             base.OnContentRendered(e);
-            if (opened) return;
-            opened = true;
-            Home(null, null, true);
             DispatcherTimer t = new DispatcherTimer();
             t.Interval = TimeSpan.FromSeconds(3);
             t.Tick += delegate { t.Stop(); Look(false); };
@@ -135,27 +169,34 @@ namespace CatLink
             return IntPtr.Zero;
         }
 
-        void Show(Page next)
+        void Watch() { Scene.Least = WindowState == WindowState.Minimized ? 0 : state.Stage == Stage.Together ? (IsActive ? 1000 : 0) : IsActive ? 66 : 1000; }
+
+        void Show(Page next, int way)
         {
             Page old = page;
             page = next;
-            if (old != null) old.Close();
             menu.Shut();
-            CloseSheet();
+            CloseSheet(false);
             view.ScrollToTop();
-            place.Child = next;
-            Fit();
-            if (old != null) Ui.Settle(next, 400);
-            Motion.Enter(next.Groups);
-        }
-
-        void Fit()
-        {
-            PickPage pick = place.Child as PickPage;
-            PadPage pad = place.Child as PadPage;
-            Page p = (Page)pick ?? pad;
-            if (p == null || view.ActualHeight <= 0) return;
-            p.MaxHeight = Math.Max(view.ActualHeight - Room * 2, 536);
+            bool keys = old != null && old.IsKeyboardFocusWithin && InputManager.Current.MostRecentInputDevice is KeyboardDevice;
+            if (old != null)
+            {
+                old.Close();
+                Keyboard.Focus(this);
+                old.IsHitTestVisible = false;
+                KeyboardNavigation.SetTabNavigation(old, KeyboardNavigationMode.None);
+                Motion.Away(old, way, delegate { place.Children.Remove(old); });
+                Ui.Settle(next, 260);
+            }
+            next.MaxHeight = Math.Max(front.Height - Scene.Height - 36, next.Least);
+            place.Children.Add(next);
+            if (old == null && !(next is PickPage))
+            {
+                foreach (FrameworkElement g in next.Groups) g.Opacity = 0;
+                Open(delegate { next.Enter(160, way); });
+            }
+            else next.Enter(old == null ? 160 : 60, way);
+            if (keys) Ui.After(300, delegate { if (page == next) next.Take(); });
         }
 
         void Busy()
@@ -164,18 +205,21 @@ namespace CatLink
             sides[0].IsEnabled = !visiting;
             sides[1].IsEnabled = !live;
             update.IsEnabled = !busy && !updating;
+            pads.Visibility = live && queued == null ? Visibility.Visible : Visibility.Collapsed;
+            Watch();
         }
 
-        void Home(string why, string more, bool calm)
+        void Home(string why, string more, int way)
         {
             Busy();
             if (settings.Plays)
             {
                 CloseShare();
-                Show(new PlayPage(this, settings.Name, lastId, lastPassword, why, more, calm));
+                Busy();
+                Show(new PlayPage(this, settings.Name, lastId, lastPassword, why, more), way);
                 return;
             }
-            Show(new PickPage(this, settings));
+            Show(new PickPage(this, settings), way);
             if (share == null) OpenShare();
             else Refresh();
         }
@@ -184,6 +228,8 @@ namespace CatLink
         {
             Share old = share;
             share = null;
+            queued = null;
+            ready = false;
             state = new ShareState();
             if (old != null) Works.Do(old.Dispose);
         }
@@ -227,6 +273,12 @@ namespace CatLink
         void Follow(ShareState s)
         {
             if (closing) return;
+            ready = s.Ready;
+            if (queued != null)
+            {
+                if (!s.Broken) { Begin(); return; }
+                queued = null;
+            }
             ShareState was = state;
             if (s.Problem == null && s.Stage == Stage.Idle) s.Problem = was.Problem;
             state = s;
@@ -234,14 +286,15 @@ namespace CatLink
             if (was.Stage == Stage.Asking && s.Stage != Stage.Asking && toast != null) { toast.Go(); toast = null; }
             if (!IsActive && s.Target != null)
             {
-                if (was.Stage == Stage.Together && s.Stage == Stage.Waiting) Toast.Note(was.Friend + " left", "away", s.Target.Window);
-                else if (was.Playing && s.Stage == Stage.Together && !s.Playing) Toast.Note("You\u2019re playing", "pad", s.Target.Window);
+                if (was.Stage == Stage.Together && s.Stage == Stage.Waiting) Toast.Note(was.Friend + " left", s.Target.Window);
+                else if (was.Playing && s.Stage == Stage.Together && !s.Playing) Toast.Note("You\u2019re playing", s.Target.Window);
+                else if (s.Stuck && !was.Stuck) Toast.Note("No sound from " + s.Target.Program + ". Restart it to get the sound back", s.Target.Window, 6);
             }
             if (settings.Plays) return;
-            Type want = s.Stage == Stage.Idle ? typeof(PickPage) : s.Stage == Stage.Asking ? typeof(AskPage) : s.Stage == Stage.Together ? typeof(LivePage) : typeof(InvitePage);
-            bool same = page != null && (page.GetType() == want || (want == typeof(LivePage) && page is PadPage));
+            if (s.Stage != Stage.Together && sheet != null && sheet.Full) CloseSheet(true);
+            bool idle = s.Stage == Stage.Idle, same = idle ? page is PickPage : page is CouchPage;
             if (same && was.Stage == s.Stage && was.Playing == s.Playing && s.Stage == Stage.Together && !Seen()) { stale = true; return; }
-            if (!same) Show(want == typeof(PickPage) ? new PickPage(this, settings) : want == typeof(AskPage) ? new AskPage(this) : want == typeof(LivePage) ? (Page)new LivePage(this) : new InvitePage(this));
+            if (!same) Show(idle ? (Page)new PickPage(this, settings) : new CouchPage(this), idle ? -1 : 1);
             Refresh();
         }
 
@@ -261,21 +314,54 @@ namespace CatLink
 
         public void Share(Target t)
         {
-            CloseSheet();
-            if (share == null) return;
-            state.Problem = null;
+            queued = t;
+            state = new ShareState();
+            state.Stage = Stage.Starting;
+            state.Target = t;
+            Busy();
+            Show(new CouchPage(this), 1);
+            Refresh();
+            Begin();
+        }
+
+        void Begin()
+        {
+            Target t = queued;
+            if (t == null || share == null || !ready) return;
+            queued = null;
+            Busy();
             int lines = settings.Lines, fps = settings.Fps;
             Dictionary<string, string> pad = new Dictionary<string, string>(settings.PadFor(t.File), StringComparer.Ordinal);
             On(delegate (Share s) { s.Start(t, lines, fps, pad); });
         }
 
-        public void StopSharing() { On(delegate (Share s) { s.Stop(); }); }
+        public void StopSharing()
+        {
+            if (queued == null) { On(delegate (Share s) { s.Stop(); }); return; }
+            queued = null;
+            state = new ShareState();
+            Home(null, null, -1);
+        }
 
-        public void Admit(bool play) { On(delegate (Share s) { s.Admit(play); }); }
+        public void Admit(bool play)
+        {
+            On(delegate (Share s) { s.Admit(play); });
+            Return();
+        }
 
         public void Decline() { On(delegate (Share s) { s.Decline(); }); }
 
-        public void Pass() { On(delegate (Share s) { s.PassAndReturn(); }); }
+        public void Pass()
+        {
+            On(delegate (Share s) { s.Pass(); });
+            Return();
+        }
+
+        void Return()
+        {
+            if (IsActive) Ui.After(460, delegate { if (IsActive && state.Stage == Stage.Together) On(delegate (Share s) { s.GoToProgram(); }); });
+            else On(delegate (Share s) { s.GoToProgram(); });
+        }
 
         public void SetInputs(bool keyboard, bool mouse, bool controller)
         {
@@ -289,37 +375,37 @@ namespace CatLink
         public void EditPad()
         {
             Target t = state.Target;
+            menu.Shut();
             if (t == null) return;
             Dictionary<string, string> map = settings.PadFor(t.File);
-            Show(new PadPage(t.Whole ? "programs" : t.Program, map, delegate
+            PadPage pad = new PadPage(t.Whole ? "programs" : t.Program, map, delegate
             {
                 settings.Save();
                 Dictionary<string, string> now = new Dictionary<string, string>(map, StringComparer.Ordinal);
                 On(delegate (Share s) { s.UsePad(now); });
-            }, delegate
-            {
-                if (!(page is PadPage)) return;
-                Show(new LivePage(this));
-                Refresh();
-            }));
+            }, delegate { CloseSheet(true); });
+            Lay(new Sheet(front, more, pad));
         }
 
         public bool CopyInvite(string id, string password)
         {
-            Target t = state.Target;
-            StringBuilder s = new StringBuilder();
-            s.AppendLine((t == null || t.Whole ? "Join me on my PC" : "Play " + t.Program + " with me") + " in Cat Link. Choose Play, then Paste invite.");
-            s.AppendLine("Stream ID: " + id);
-            s.AppendLine("Password: " + password);
-            s.Append("Cat Link is at " + CatLink.Update.Page);
             DataObject d = new DataObject();
-            d.SetData(DataFormats.UnicodeText, s.ToString());
+            d.SetData(DataFormats.UnicodeText, "Stream ID: " + id + "\r\nPassword: " + password);
             d.SetData("CanIncludeInClipboardHistory", new MemoryStream(new byte[4]), false);
             d.SetData("CanUploadToCloudClipboard", new MemoryStream(new byte[4]), false);
             for (int i = 0; i < 4; i++)
             {
-                try { Clipboard.SetDataObject(d, true); return true; }
-                catch (ExternalException) { System.Threading.Thread.Sleep(40); }
+                try
+                {
+                    Clipboard.SetDataObject(d, true);
+                    Pilot.Invited = Native.GetClipboardSequenceNumber();
+                    return true;
+                }
+                catch (ExternalException e)
+                {
+                    Log.Say("clipboard: " + e.Message);
+                    System.Threading.Thread.Sleep(40);
+                }
             }
             return false;
         }
@@ -335,7 +421,7 @@ namespace CatLink
             Native.Rect r = Native.Frame(me);
             System.Drawing.Rectangle near = new System.Drawing.Rectangle(r.Left, r.Top, r.Width, r.Height);
             JoinPage p = new JoinPage(this);
-            Show(p);
+            Show(p, 1);
             p.Say(Way.Opening, "Looking for your friend\u2019s PC", "This takes a few seconds.");
             Busy();
             Works.Do(delegate
@@ -355,7 +441,7 @@ namespace CatLink
                 visiting = false;
                 visit = null;
                 if (way == Way.Gone) lastId = lastPassword = "";
-                Home(head.Length == 0 ? null : head, detail, way != Way.Over);
+                Home(head.Length == 0 ? null : head, detail, -1);
                 if (head.Length > 0) Activate();
                 return;
             }
@@ -375,38 +461,31 @@ namespace CatLink
             if (now != null) Works.Do(now.Leave);
         }
 
-        public void Ask(string head, string text, string yes, Action then)
+        public void Ask(FrameworkElement from, string head, string text, string yes, Action then)
         {
-            CloseSheet();
-            Button no = Ui.Push("MainPush", "Don\u2019t share", null, CloseSheet), go = Ui.Push("QuietUp", yes, null, then);
+            Button no = Ui.Push("MainPush", "Don\u2019t share", null, delegate { CloseSheet(true); }), go = Ui.Push("QuietUp", yes, null, then);
             go.MinHeight = 56;
-            Border card = Ui.Panel(Ui.Stack(Ui.Head(head), Ui.At(Ui.Text(text), 0, 8, 0, 24), Ui.Columns(8, no, go)), 16);
-            card.Background = Ui.Paint("Front");
-            card.VerticalAlignment = VerticalAlignment.Bottom;
-            card.Margin = new Thickness(8);
-            sheet = new Border();
-            sheet.Background = Ui.Paint("Veil");
-            sheet.Child = card;
-            sheet.MouseLeftButtonDown += delegate (object sender, MouseButtonEventArgs e) { if (e.OriginalSource == sheet) CloseSheet(); };
-            KeyboardNavigation.SetTabNavigation(sheet, KeyboardNavigationMode.Cycle);
-            KeyboardNavigation.SetTabNavigation(all, KeyboardNavigationMode.None);
-            all.IsHitTestVisible = false;
-            front.Children.Add(sheet);
-            sheet.BeginAnimation(OpacityProperty, Motion.Calm ? null : new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(160)));
-            Motion.Enter(card, 0, new Point(.5, 1));
-            no.Focus();
+            Lay(new Sheet(front, from, Ui.Stack(Ui.Head(head), Ui.At(Ui.Text(text), 0, 8, 0, 24), Ui.Columns(8, no, go))));
         }
 
-        void CloseSheet()
+        void Lay(Sheet next)
         {
-            Border old = sheet;
+            CloseSheet(false);
+            sheet = next;
+            sheet.Closed += delegate { CloseSheet(true); };
+            KeyboardNavigation.SetTabNavigation(all, KeyboardNavigationMode.None);
+            front.Children.Insert(1, sheet);
+            sheet.Open();
+        }
+
+        void CloseSheet(bool back)
+        {
+            Sheet old = sheet;
             sheet = null;
             if (old == null) return;
-            all.IsHitTestVisible = true;
-            old.IsHitTestVisible = false;
             KeyboardNavigation.SetTabNavigation(all, KeyboardNavigationMode.Continue);
-            old.BeginAnimation(OpacityProperty, Motion.Calm ? null : new DoubleAnimation(0, TimeSpan.FromMilliseconds(130)));
-            Motion.Leave((FrameworkElement)old.Child, new Point(.5, 1), delegate { front.Children.Remove(old); });
+            Keyboard.Focus(this);
+            old.Shut(back, delegate { front.Children.Remove(old); });
         }
 
         protected override void OnPreviewKeyDown(KeyEventArgs e)
@@ -414,7 +493,7 @@ namespace CatLink
             if (e.Key == Key.Escape)
             {
                 if (sheet == null) return;
-                CloseSheet();
+                CloseSheet(true);
                 e.Handled = true;
             }
             base.OnPreviewKeyDown(e);
@@ -426,7 +505,7 @@ namespace CatLink
             Button line = menu.First;
             if (asked)
             {
-                Ui.Label(line, "Checking", "reload");
+                Ui.Label(line, "Checking", null);
                 line.IsEnabled = false;
             }
             Task.Factory.StartNew<Newer>(CatLink.Update.Look).ContinueWith(delegate (Task<Newer> t)
@@ -439,13 +518,14 @@ namespace CatLink
                     newer = e == null ? t.Result : null;
                     if (newer != null)
                     {
+                        if (update.Visibility != Visibility.Visible) Motion.Enter(update, 0, new Point(1, .5));
                         update.Visibility = Visibility.Visible;
-                        Ui.Label(update, "Update to " + newer.Version.ToString(2), "down");
-                        Ui.Tip(update, "Gets the new version and opens it.");
+                        Ui.Label(update, "Update to " + newer.Version.ToString(2), null);
+                        Ui.Tip(update, "Downloads the new version and restarts Cat Link.");
                         menu.Shut();
                         Busy();
                     }
-                    if (asked) Ui.Label(line, e != null ? "Couldn\u2019t reach GitHub. Try again" : newer == null ? "You have the newest version" : "Check for updates", e != null ? "reload" : newer == null ? "check" : "reload");
+                    if (asked) Ui.Label(line, e != null ? "Couldn\u2019t reach GitHub. Try again" : newer == null ? "You have the latest version" : "Check for updates", e == null && newer == null ? "check" : null);
                 }));
             });
         }
@@ -456,8 +536,8 @@ namespace CatLink
             Newer n = newer;
             updating = true;
             Busy();
-            Ui.Label(update, "Updating", "down");
-            Task.Factory.StartNew(delegate { CatLink.Update.Fetch(n, delegate (int p) { Dispatcher.BeginInvoke(new Action(delegate { Ui.Label(update, "Updating " + p + "%", "down"); })); }); }).ContinueWith(delegate (Task t)
+            Ui.Label(update, "Updating", null);
+            Task.Factory.StartNew(delegate { CatLink.Update.Fetch(n, delegate (int p) { Dispatcher.BeginInvoke(new Action(delegate { Ui.Label(update, "Updating " + p + "%", null); })); }); }).ContinueWith(delegate (Task t)
             {
                 Dispatcher.BeginInvoke(new Action(delegate
                 {
@@ -480,7 +560,7 @@ namespace CatLink
                         return;
                     }
                     Log.Say("update: " + e);
-                    Ui.Label(update, "Try again", "down");
+                    Ui.Label(update, "Try again", null);
                     Ui.Tip(update, e is UnauthorizedAccessException ? "Windows doesn\u2019t let Cat Link change its own folder. Move the app somewhere else, like your Documents." : "The update didn\u2019t finish. " + e.Message);
                     Busy();
                 }));
@@ -491,7 +571,7 @@ namespace CatLink
         {
             menu.Shut();
             string log = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Cat Link log.txt");
-            try { if (File.Exists(log)) Process.Start("explorer.exe", "/select,\"" + log + "\""); }
+            try { if (File.Exists(log)) Process.Start(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"), "/select,\"" + log + "\""); }
             catch (System.ComponentModel.Win32Exception) { }
         }
 
@@ -502,6 +582,7 @@ namespace CatLink
             closing = true;
             Program.EndSoon();
             Hide();
+            Scene.Stop();
             if (page != null) page.Close();
             Share a = share;
             Visit b = visit;
@@ -520,13 +601,75 @@ namespace CatLink
 
         public static void Black(IntPtr window)
         {
-            int dark = 1, black = 0, edge = 0x00262D27;
+            int dark = 1, black = 0, edge = 0x002C2C2C;
             Native.DwmSetWindowAttribute(window, 20, ref dark, 4);
             Native.DwmSetWindowAttribute(window, 35, ref black, 4);
             Native.DwmSetWindowAttribute(window, 34, ref edge, 4);
             Look look = new Look();
             look.Flags = look.Mask = 3;
             SetWindowThemeAttribute(window, 1, ref look, 8);
+        }
+    }
+
+    sealed class Sheet : Grid
+    {
+        const double Side = 24, Pad = 24;
+        readonly Border veil = new Border();
+        readonly Slab card;
+        readonly FrameworkElement inside, from;
+        readonly Grid home;
+        Rect start;
+
+        public event Action Closed;
+
+        public bool Full { get { return inside is Page; } }
+
+        public Sheet(Grid home, FrameworkElement from, FrameworkElement inside)
+        {
+            this.home = home;
+            this.from = from;
+            this.inside = inside;
+            card = new Slab("Front", 16);
+            veil.Background = Ui.Paint("Veil");
+            veil.Opacity = 0;
+            veil.MouseLeftButtonDown += delegate { if (Closed != null) Closed(); };
+            Children.Add(veil);
+            Children.Add(card);
+            inside.Margin = Full ? new Thickness(Side + Pad, Side + Pad, Side + Pad, Side + Pad) : new Thickness(Side + Pad, 0, Side + Pad, Side + Pad);
+            inside.VerticalAlignment = Full ? VerticalAlignment.Stretch : VerticalAlignment.Bottom;
+            inside.Opacity = 0;
+            Children.Add(inside);
+            KeyboardNavigation.SetTabNavigation(this, KeyboardNavigationMode.Cycle);
+            Focusable = true;
+            FocusVisualStyle = null;
+        }
+
+        public void Open()
+        {
+            start = new Rect(from.TranslatePoint(new Point(), home), new Size(from.ActualWidth, from.ActualHeight));
+            card.Put(start);
+            UpdateLayout();
+            Motion.To(veil, OpacityProperty, 0, 1, 200, 0);
+            Motion.To(card, OpacityProperty, 0, 1, 70, 0);
+            double top = Full ? Side : inside.TranslatePoint(new Point(), this).Y - Pad;
+            card.Move(new Rect(Side, top, ActualWidth - Side * 2, ActualHeight - Side - top), 300);
+            Motion.To(inside, OpacityProperty, 0, 1, 220, 110);
+            Motion.To(from, OpacityProperty, null, 0, 40, 60);
+            Focus();
+            Ui.After(180, delegate { if (IsHitTestVisible && !Full) inside.MoveFocus(new TraversalRequest(FocusNavigationDirection.First)); });
+        }
+
+        public void Shut(bool back, Action then)
+        {
+            IsHitTestVisible = false;
+            Page p = inside as Page;
+            if (p != null) p.Close();
+            Motion.To(inside, OpacityProperty, null, 0, 90, 0);
+            Motion.To(veil, OpacityProperty, null, 0, 200, 0);
+            if (back) card.Move(start, 220);
+            Motion.To(card, OpacityProperty, null, 0, 90, back ? 150 : 0);
+            Motion.To(from, OpacityProperty, null, 1, 90, back ? 110 : 0);
+            Ui.After(260, then);
         }
     }
 
@@ -547,10 +690,10 @@ namespace CatLink
             board.Background = Ui.Paint("Menu");
             board.BorderBrush = Ui.Paint("EdgeFront");
             board.BorderThickness = new Thickness(1);
-            board.CornerRadius = new CornerRadius(20);
-            board.Padding = new Thickness(7);
+            board.CornerRadius = new CornerRadius(16);
+            board.Padding = new Thickness(5);
             board.Child = rows;
-            rows.Width = 296;
+            rows.Width = 260;
             KeyboardNavigation.SetDirectionalNavigation(rows, KeyboardNavigationMode.Cycle);
             board.PreviewKeyDown += delegate (object sender, KeyEventArgs e)
             {
@@ -568,27 +711,31 @@ namespace CatLink
             popup.Closed += delegate { shut = DateTime.UtcNow; };
         }
 
-        public Button Line(string label, string icon, Action act)
+        public Button Line(string label, Action act)
         {
-            Button b = Ui.Push("Item", label, icon, act);
-            b.Height = 48;
+            Button b = Ui.Push("Item", label, null, delegate { if (act != null) act(); });
+            b.Height = 44;
             b.HorizontalContentAlignment = HorizontalAlignment.Left;
             rows.Children.Add(b);
-            if (First == null) First = b;
             return b;
         }
 
-        public void Note(string text) { rows.Children.Add(Ui.At(Ui.Small(text), 12, 12, 12, 8)); }
+        public void Note(string text) { rows.Children.Add(Ui.At(Ui.Small(text), 12, 8, 12, 8)); }
 
         public void Turn()
         {
             if (popup.IsOpen) { Shut(); return; }
             if ((DateTime.UtcNow - shut).TotalMilliseconds < 200) return;
             leaving = false;
-            Ui.Label(First, "Check for updates", "reload");
+            Ui.Label(First, "Check for updates", null);
             popup.IsOpen = true;
-            Motion.Enter(board, 0, new Point(1, 0));
-            First.Focus();
+            ScaleTransform s = new ScaleTransform(.9, .9);
+            board.RenderTransformOrigin = new Point(1, 0);
+            board.RenderTransform = s;
+            Motion.To(s, ScaleTransform.ScaleXProperty, .9, 1, 220, 0);
+            Motion.To(s, ScaleTransform.ScaleYProperty, .9, 1, 220, 0);
+            Motion.To(board, UIElement.OpacityProperty, 0, 1, 140, 0);
+            foreach (UIElement e in rows.Children) if (e.Visibility == Visibility.Visible) { e.Focus(); break; }
         }
 
         public void Shut()
@@ -625,7 +772,7 @@ namespace CatLink
             board.Background = Ui.Paint("Front");
             board.BorderBrush = Ui.Paint("EdgeFront");
             board.BorderThickness = new Thickness(1);
-            board.CornerRadius = new CornerRadius(20);
+            board.CornerRadius = new CornerRadius(16);
             board.Opacity = 0;
             board.Child = inside;
             Content = board;
@@ -634,7 +781,7 @@ namespace CatLink
         public static Toast Ask(string name, Target target, Action play, Action watch, Action decline)
         {
             Toast t = null;
-            Button a = Ui.Push("MainPush", "Let them play", "pad", delegate { t.Go(); play(); }), b = Ui.Push("QuietUp", "Only watch", "eye", delegate { t.Go(); watch(); }), c = Ui.Push("DangerUp", "No", null, delegate { t.Go(); decline(); });
+            Button a = Ui.Push("MainPush", "Let them play", null, delegate { t.Go(); play(); }), b = Ui.Push("QuietUp", "Watch only", null, delegate { t.Go(); watch(); }), c = Ui.Push("QuietUp", "Deny", null, delegate { t.Go(); decline(); });
             a.MinHeight = 48;
             StackPanel all = Ui.Stack(Ui.Head(name + (target.Whole ? " wants to use this PC" : " wants to join")), Ui.At(Ui.Text("Ctrl+Shift+F9 lets them play without leaving the game."), 0, 4, 0, 20), Ui.Line(a, Ui.At(b, 8, 0, 8, 0), c));
             all.Margin = new Thickness(23, 19, 23, 23);
@@ -645,19 +792,20 @@ namespace CatLink
             return t;
         }
 
-        public static void Note(string text, string icon, IntPtr over)
+        public static void Note(string text, IntPtr over) { Note(text, over, 1.6); }
+
+        public static void Note(string text, IntPtr over, double seconds)
         {
             if (last != null) last.Go();
-            Letters words = new Letters(text);
-            StackPanel line = Ui.Line(Ui.At(new Glyph(icon, 20, "Leaf"), 0, 0, 12, 0), words);
+            StackPanel line = Ui.Line(new Letters(text));
             line.Height = 48;
-            line.Margin = new Thickness(20, 0, 24, 0);
+            line.Margin = new Thickness(20, 0, 20, 0);
             Toast t = new Toast(line, over);
             last = t;
             t.IsHitTestVisible = false;
             t.Show();
             DispatcherTimer end = new DispatcherTimer();
-            end.Interval = TimeSpan.FromSeconds(1.6);
+            end.Interval = TimeSpan.FromSeconds(seconds);
             end.Tick += delegate { end.Stop(); t.Go(); };
             end.Start();
         }

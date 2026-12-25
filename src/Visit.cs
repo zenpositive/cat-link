@@ -225,7 +225,7 @@ namespace CatLink
                     engine.Tell("look");
                     break;
                 case "no":
-                    End("They said no this time", "Ask them, then join again.", Way.Done);
+                    End("Request denied", "Ask your friend, then join again.", Way.Done);
                     break;
                 case "bye":
                     End("Your friend stopped sharing", "Paste the new invite when they share again.", Way.Gone);
@@ -236,7 +236,7 @@ namespace CatLink
         void Enter()
         {
             bool first = hands == null;
-            Go(Way.In, "You\u2019re in your friend\u2019s game", "Ctrl+Shift+F9 frees your mouse and keys.");
+            Go(Way.In, "You\u2019re in your friend\u2019s game", "Ctrl+Shift+F9 releases your mouse and keyboard.");
             if (first) hands = new Hands(reins, form, delegate (string text) { Works.Do(delegate { Quickly(text); }); }, delegate { Works.Do(delegate { free = !free; Update(); }); });
             if (!form.Visible) form.Show();
             form.Activate();
@@ -319,20 +319,22 @@ namespace CatLink
             hideAt = passing ? Now + NoteMs : 0;
             switch (now)
             {
-                case "lost": Show("reload", "Connection dropped", "Reconnecting now.", false, "leave:Leave"); break;
-                case "getting": Show("reload", "Getting the picture", "This takes a moment.", false, ""); break;
-                case "shaky": Show("reload", "The connection is shaky", "Waiting for it to come back.", false, "leave:Leave"); break;
-                case "away": Show("away", "Paused", "Your friend is outside the game. The controls come back when they return.", true, Actions(false)); break;
-                case "watching": Show("eye", "You\u2019re watching", "Your friend is playing right now.", movedAt != 0, movedAt != 0 ? Actions(false) : ""); break;
-                case "free": Show("pad", "Your mouse and keys are free", "The game keeps running on your friend\u2019s PC.", true, Actions(true)); break;
-                case "aside": Show("pad", "Click the picture to keep playing", "The game keeps running on your friend\u2019s PC.", true, Actions(true)); break;
-                default: Show("pad", "You have the controls", "Ctrl+Shift+F9 frees your mouse and keys.", false, ""); break;
+                case "lost": Show("Connection lost", "Reconnecting.", false, "leave:Leave"); break;
+                case "getting": Show("Loading the picture", "This takes a moment.", false, ""); break;
+                case "shaky": Show("Unstable connection", "Waiting for it to recover.", false, "leave:Leave"); break;
+                case "away": Show("Paused", "Your friend is outside the game. The controls come back when they return.", true, Actions(false)); break;
+                case "watching": Show("You\u2019re watching", "Your friend is playing right now.", movedAt != 0, movedAt != 0 ? Actions(false) : ""); break;
+                case "free": Show("Mouse and keyboard released", "The game keeps running on your friend\u2019s PC.", true, Actions(true)); break;
+                case "aside": Show("Click the picture to keep playing", "The game keeps running on your friend\u2019s PC.", true, Actions(true)); break;
+                default: Show("You have the controls", "Ctrl+Shift+F9 releases your mouse and keyboard.", false, ""); break;
             }
         }
 
-        void Show(string icon, string head, string detail, bool facts, string actions)
+        void Show(string head, string detail, bool facts, string actions)
         {
-            engine.Tell(string.Join("\t", new string[] { "show", Icons.Data(icon), head, detail, facts ? (ping > 0 ? ping + " ms" : "\u2013") : "", Math.Round(Stats.Number(stats, "fps")) + " fps", Stats.Text(stats, "way") == "relay" ? "Relayed" : "Direct", actions }));
+            string size = Stats.Text(stats, "size");
+            int cut = size.IndexOf('x');
+            engine.Tell(string.Join("\t", new string[] { "show", head, detail, facts ? (ping > 0 ? ping + " ms" : "\u2013") : "", (cut > 0 ? size.Substring(cut + 1) + "p, " : "") + Math.Round(Stats.Number(stats, "fps")) + " fps", Stats.Text(stats, "way") == "relay" ? "Relayed" : "Direct", actions }));
         }
 
         void Pointed(int x, int y, bool click, bool down)
@@ -388,12 +390,12 @@ namespace CatLink
             {
                 trouble = "late";
                 Log.Say("visit: nobody answers");
-                tell(Way.Looking, "Nobody is answering yet", "Check that your friend is sharing right now, and that this is their newest invite.");
+                tell(Way.Looking, "No answer yet", "Check that your friend is sharing and that this is their latest invite.");
             }
             if (link != null && now - heard > SilentMs) Lose("nothing heard");
             if (way == Way.Lost)
             {
-                if (now - lostAt > GiveUpMs) { End("The connection was lost", "Your friend\u2019s PC stopped answering.", Way.Over); return; }
+                if (now - lostAt > GiveUpMs) { End("Couldn\u2019t reconnect", "Your friend\u2019s PC stopped answering.", Way.Over); return; }
                 if (link == null && now - lostAt > AgainMs * (tries + 1))
                 {
                     int n = tries + 1;
@@ -476,7 +478,7 @@ namespace CatLink
             lostAt = Now;
             tries = 0;
             pictured = false;
-            Go(Way.Lost, "Connection dropped", "Reconnecting now.");
+            Go(Way.Lost, "Connection lost", "Reconnecting.");
             Update();
             Greet();
         }

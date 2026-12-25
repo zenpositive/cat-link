@@ -33,7 +33,7 @@
     const d = e.data;
     if (d.catlink === "servers") servers = d.list;
     else if (d.catlink === "live") tell("live");
-    else if (d.dataReceived && typeof d.dataReceived.catlink === "string" && d.UUID) tell("data", d.UUID, d.dataReceived.catlink);
+    else if (d.dataReceived && typeof d.dataReceived.catlink === "string" && d.dataReceived.catlink.length < 65536 && d.UUID) tell("data", d.UUID, d.dataReceived.catlink);
     else if ((d.action === "push-connection" || d.action === "view-connection") && d.UUID) tell("peer", d.UUID, d.value ? 1 : 0);
   });
 
@@ -43,8 +43,12 @@
     hangUp();
     const pc = new RTCPeerConnection({ iceServers: servers.length ? servers.concat(SPARE) : SPARE, bundlePolicy: "max-bundle", rtcpMuxPolicy: "require" });
     const fast = pc.createDataChannel("fast", { negotiated: true, id: 1, ordered: false, maxRetransmits: 0, priority: "high" });
-    line = { id, pc, fast, early: [], old: null };
-    fast.onmessage = e => { if (typeof e.data === "string") tell("fast", e.data); };
+    line = { id, pc, fast, early: [], old: null, trips: [], asked: [], silent: 0, gap: 0 };
+    fast.onmessage = e => {
+      if (typeof e.data !== "string") return;
+      if (e.data[0] === "~") tap(e.data);
+      else tell("fast", e.data);
+    };
     fast.onopen = () => tell("line", "open");
     pc.onicecandidate = e => { if (e.candidate) signal({ id, ice: e.candidate.toJSON() }); };
     pc.onconnectionstatechange = () => {
@@ -68,7 +72,7 @@
     return list.concat(all.filter(c => /\/(rtx|red|ulpfec)$/i.test(c.mimeType)));
   }
   function hurry(sdp) {
-    const rates = "x-google-start-bitrate=" + Math.min(want.kbps, 10000) + ";x-google-max-bitrate=" + want.kbps, rows = sdp.split("\r\n");
+    const rates = "x-google-start-bitrate=" + Math.min(want.kbps, 5000) + ";x-google-max-bitrate=" + want.kbps, rows = sdp.split("\r\n");
     for (const [, type] of sdp.matchAll(/a=rtpmap:(\d+) (?:AV1|VP9|VP8)\/90000/g)) {
       const at = rows.findIndex(r => r.startsWith("a=fmtp:" + type + " "));
       if (at < 0) rows.splice(rows.findIndex(r => r.startsWith("a=rtpmap:" + type + " ")) + 1, 0, "a=fmtp:" + type + " " + rates);
@@ -100,6 +104,7 @@
       to.srcObject = new MediaStream([e.track]);
       to.play().catch(x => note(e.track.kind + " didn't start: " + x.message));
       if (to === picture) picture.requestVideoFrameCallback(() => {
+        if (picture.hidden) picture.animate([{ opacity: 0, transform: "scale(1.06)" }, { opacity: 1, transform: "none" }], { duration: 800, easing: "cubic-bezier(.22, 1, .36, 1)" });
         picture.hidden = false;
         tell("shown", picture.videoWidth, picture.videoHeight);
       });
@@ -124,7 +129,7 @@
   }
   const later = job => { queue = queue.then(job).catch(e => note("line: " + e.message)); };
 
-  let room = null, full = null, pipe = null, pending = 0, last = 0, made = 0, ctx = null, sink = null, next = 0;
+  let room = null, full = null, pipe = null, pending = 0, last = 0, made = 0, mouth = null, breath = 0, said = 0, upTo = 0, mute = true, heard = null;
   const colors = { primaries: "bt709", transfer: "bt709", matrix: "bt709", fullRange: false };
 
   function share(width, height, fps, kbps) {
@@ -132,15 +137,16 @@
     want.track.contentHint = "motion";
     pipe = want.track.writable.getWriter();
     pending = last = made = 0;
-    ctx = new AudioContext({ sampleRate: 48000, latencyHint: 0 });
-    sink = ctx.createMediaStreamDestination();
-    want.voice = sink.stream.getAudioTracks()[0];
+    want.voice = new MediaStreamTrackGenerator({ kind: "audio" });
+    mouth = want.voice.writable.getWriter();
+    breath = setInterval(() => fill(performance.now(), 0), 10);
   }
   function unshare() {
     if (!want) return;
+    clearInterval(breath);
     want.track.stop();
-    ctx.close();
-    want = room = full = pipe = ctx = sink = null;
+    want.voice.stop();
+    want = room = full = pipe = mouth = heard = null;
   }
 
   app.addEventListener("sharedbufferreceived", e => {
@@ -152,7 +158,7 @@
 
   function feed(slot, at, width, height, time) {
     if (!room || !pipe) return;
-    if (pending < 2 && line) {
+    if (pending < 2 && line && time - last > line.gap) {
       last = Math.max(time, last + 1);
       const frame = new VideoFrame(new Uint8Array(room, at, width * height * 3 / 2), { format: "NV12", codedWidth: width, codedHeight: height, timestamp: last, colorSpace: colors });
       pending++;
@@ -162,21 +168,30 @@
     full[slot] = 0;
   }
 
-  function play(text) {
-    if (!sink || !line || !line.loud) return;
-    const raw = atob(text), n = raw.length >> 2, buffer = ctx.createBuffer(2, n, 48000), left = buffer.getChannelData(0), right = buffer.getChannelData(1);
-    for (let i = 0, k = 0; i < n; i++, k += 4) {
-      left[i] = ((raw.charCodeAt(k) | raw.charCodeAt(k + 1) << 8) << 16 >> 16) / 32768;
-      right[i] = ((raw.charCodeAt(k + 2) | raw.charCodeAt(k + 3) << 8) << 16 >> 16) / 32768;
+  const quiet = new Int16Array(960);
+  function utter(data) {
+    mouth.write(new AudioData({ format: "s16", sampleRate: 48000, numberOfChannels: 2, numberOfFrames: 480, timestamp: said++ * 10000, data })).catch(() => { });
+    upTo += 10;
+  }
+  function fill(now, spare) {
+    if (!mouth || !line || !line.loud) return false;
+    if (heard !== line) {
+      heard = line;
+      upTo = now;
+      mute = true;
     }
-    const now = ctx.currentTime;
-    if (next < now + .003) next = now + .012;
-    if (next > now + .08) return;
-    const source = ctx.createBufferSource();
-    source.buffer = buffer;
-    source.connect(sink);
-    source.start(next);
-    next += n / 48000;
+    if (!mute && now - upTo > 40) mute = true;
+    if (mute) for (upTo = Math.max(upTo, now - 2000); upTo < now - spare;) utter(quiet);
+    return true;
+  }
+  function play(text) {
+    const now = performance.now();
+    if (!fill(now, 10) || upTo > now + 80) return;
+    const raw = atob(text), data = raw.length === 1920 ? new Int16Array(960) : quiet;
+    for (let i = 0; i < raw.length && data !== quiet; i += 2) data[i >> 1] = raw.charCodeAt(i) | raw.charCodeAt(i + 1) << 8;
+    mute = false;
+    upTo += (now - upTo) * .002;
+    utter(data);
   }
 
   const wait = ms => new Promise(go => setTimeout(go, ms));
@@ -254,7 +269,8 @@
     const out = one("outbound-rtp", "video"), got = one("inbound-rtp", "video"), v = want ? out : got, voice = one("inbound-rtp", "audio");
     const was = now.old && now.old.id === v.id ? now.old : null, span = was ? (v.timestamp - was.timestamp) / 1000 : 0, per = key => span > 0 ? ((v[key] || 0) - (was[key] || 0)) / span : 0;
     const each = (total, count, scale = 1000) => was && v[count] > was[count] ? ((v[total] || 0) - (was[total] || 0)) * scale / (v[count] - was[count]) : 0;
-    const puts = made - (now.made || 0);
+    const puts = made - (now.made || 0), ear = now.ear || {}, late = voice.jitterBufferEmittedCount > (ear.jitterBufferEmittedCount || 0) ? (voice.jitterBufferDelay - (ear.jitterBufferDelay || 0)) * 1000 / (voice.jitterBufferEmittedCount - (ear.jitterBufferEmittedCount || 0)) : 0;
+    now.ear = voice;
     now.made = made;
     now.old = v;
     if (!span) return;
@@ -266,12 +282,12 @@
     if (want) tell("stats", ...pairs({
       ...common, fps: per("framesEncoded").toFixed(0), kbps: (per("bytesSent") * 8 / 1000).toFixed(0), cost: each("totalEncodeTime", "framesEncoded").toFixed(1), quality: each("qpSum", "framesEncoded", 1).toFixed(0),
       held: out.qualityLimitationReason || "none", whole: out.keyFramesEncoded || 0, asked: (out.pliCount || 0) + (out.firCount || 0), lost: ((back.fractionLost || 0) * 100).toFixed(1), again: out.retransmittedPacketsSent || 0,
-      given: span > 0 ? (puts / span).toFixed(0) : 0, coder: out.encoderImplementation || "", room: Math.round((pair.availableOutgoingBitrate || 0) / 1000)
+      given: span > 0 ? (puts / span).toFixed(0) : 0, loud: (one("media-source", "audio").audioLevel || 0).toFixed(3), coder: out.encoderImplementation || "", room: Math.round((pair.availableOutgoingBitrate || 0) / 1000), allowed: Math.round(now.pace ? now.pace.rate : 0), queue: Math.round(now.pace ? now.pace.wait : 0)
     }));
     else tell("stats", ...pairs({
       ...common, fps: per("framesDecoded").toFixed(0), arrived: per("framesReceived").toFixed(0), dropped: per("framesDropped").toFixed(0), kbps: (per("bytesReceived") * 8 / 1000).toFixed(0), cost: each("totalDecodeTime", "framesDecoded").toFixed(1),
       waits: each("jitterBufferDelay", "jitterBufferEmittedCount").toFixed(1), inside: each("totalProcessingDelay", "framesDecoded").toFixed(1), whole: got.keyFramesDecoded || 0, asked: got.pliCount || 0, lost: got.packetsLost || 0, again: got.nackCount || 0,
-      freezes: got.freezeCount || 0, coder: got.decoderImplementation || "", card: got.powerEfficientDecoder ? 1 : 0, voice: Math.round((voice.jitterBufferDelay || 0) * 1000 / (voice.jitterBufferEmittedCount || 1)), gaps: voice.concealmentEvents || 0
+      freezes: got.freezeCount || 0, coder: got.decoderImplementation || "", card: got.powerEfficientDecoder ? 1 : 0, voice: Math.round(late), gaps: voice.concealmentEvents || 0, loud: (voice.audioLevel || 0).toFixed(3)
     }));
   }
 
@@ -291,11 +307,128 @@
     tell("seen", Math.round(most), Math.round(all / 2304), cells.map(c => Math.min(15, c >> 4).toString(16)).join(""));
   }
 
+  const START = 4000, LEAST = 300, LINES = [2160, 1440, 1080, 720, 540, 360, 270], VOICES = [[4000, 256], [2000, 128], [1000, 64], [0, 32]];
+
+  function tap(text) {
+    const t = performance.now(), now = line;
+    if (!now) return;
+    if (text[1] === "p") {
+      if (!want && now.fast.readyState === "open" && now.fast.bufferedAmount < 4096) now.fast.send("~q" + text.slice(2, 20) + ":" + t.toFixed(1));
+      return;
+    }
+    const [then, there] = text.slice(2).split(":").map(Number);
+    if (!want || text[1] !== "q" || !Number.isFinite(there - then) || then > t) return;
+    now.trips.push([t, there - then, t - then]);
+    now.asked = now.asked.filter(x => x > then);
+  }
+
+  function queued(now, t) {
+    now.trips = now.trips.filter(x => t - x[0] < 30000);
+    if (!now.trips.length) return 0;
+    const near = now.trips.filter(x => t - x[0] < 320), least = k => Math.min(...now.trips.map(x => x[k]));
+    now.silent = now.asked.length ? t - now.asked[0] - least(2) : 0;
+    return now.silent > 600 ? now.silent : near.length < 2 ? 0 : Math.min(...near.map(x => x[1])) - least(1);
+  }
+
+  function steer(me, t, room, flow, wait) {
+    if (me.drain) {
+      me.rate = Math.max(LEAST, Math.min(me.rate, room));
+      if (wait >= 25 && t - me.drain < 4000) return 0;
+      me.drain = 0;
+      me.hold = t + 600;
+      return wait;
+    }
+    if (wait > 60 && flow > 150) {
+      me.wall = Math.min(me.rate, Math.max(LEAST, ...me.peaks));
+      me.wallAt = me.drain = t;
+      me.rate = Math.max(LEAST, Math.min(me.wall, room) * .85);
+    } else if (room < me.rate * .85) {
+      me.wall = me.rate;
+      me.wallAt = t;
+      me.rate = Math.max(LEAST, room);
+      me.hold = t + 1000;
+    } else if (t > me.hold && wait < 20 && flow > me.rate * .7 && t - me.grown > 240) {
+      const met = me.wall && t - me.wallAt < 60000 ? me.rate / me.wall : 0;
+      me.rate = Math.min(want.kbps, me.rate * (met > 1.1 ? 1.1 : met > .7 ? 1.04 : 1.25));
+      me.grown = t;
+    }
+    return 0;
+  }
+
+  function soften(me, t, out) {
+    const old = me.seen;
+    if (!old || t - old[0] < 900) { if (!old) me.seen = [t, out.framesEncoded, out.qpSum, made]; return; }
+    const frames = out.framesEncoded - old[1], given = made - old[3], blur = frames > 0 ? (out.qpSum - old[2]) / frames : 255;
+    me.seen = [t, out.framesEncoded, out.qpSum, made];
+    if (given < 5 || t < me.still) return;
+    const sizes = [want.height, ...LINES.filter(n => n < want.height * .9)], short = frames < given * .8;
+    let to = me.step;
+    if (short || blur > 192) {
+      to++;
+      if (short) while (to < sizes.length - 1 && Math.pow(sizes[to] / sizes[me.step], 1.5) > frames / given) to++;
+      if (t - me.raised < 8000) me.wary = Math.min(30000, me.wary * 2);
+      me.calm = 0;
+    } else if (blur < 130 && me.step) {
+      me.calm = me.calm || t;
+      if (blur < 75 || t - me.calm > me.wary) { to -= blur < 75 ? 2 : 1; me.raised = t; me.calm = 0; }
+    } else me.calm = 0;
+    to = Math.max(0, Math.min(sizes.length - 1, to));
+    if (to === me.step) return;
+    me.step = to;
+    me.still = t + 1200;
+    me.seen = null;
+    me.scale = want.height / sizes[to];
+  }
+
+  async function pace() {
+    const now = line, t = performance.now();
+    if (!now || !want || now.pc.connectionState !== "connected") return;
+    if (now.fast.readyState === "open" && now.fast.bufferedAmount < 4096) {
+      const at = t.toFixed(1);
+      now.asked = [...now.asked.slice(-99), +at];
+      now.fast.send("~p" + at);
+    }
+    const all = await now.pc.getStats();
+    if (line !== now || !want) return;
+    let way = {}, out = null;
+    all.forEach(s => {
+      if (s.type === "transport") way = s;
+      else if (s.type === "outbound-rtp" && s.kind === "video") out = s;
+    });
+    const pair = all.get(way.selectedCandidatePairId);
+    if (!pair || !pair.availableOutgoingBitrate) return;
+    const me = now.pace = now.pace || { rate: START, wall: 0, wallAt: 0, hold: 0, drain: 0, grown: 0, marks: [], peaks: [], voice: 256, step: 0, scale: 1, still: t + 1500, raised: 0, wary: 3000, calm: 0, seen: null };
+    me.marks = [...me.marks.slice(-3), [t, pair.bytesSent]];
+    const [from, sent] = me.marks[0], flow = t > from ? (pair.bytesSent - sent) * 8 / (t - from) : 0, room = pair.availableOutgoingBitrate / 1000;
+    me.peaks = [...me.peaks.slice(-9), flow];
+    me.wait = queued(now, t);
+    if (steer(me, t, room, flow, me.wait) >= 25) now.trips = now.trips.filter(x => t - x[0] < 320);
+    const rate = Math.min(room, me.rate), voice = VOICES.find(v => rate >= v[0] * (v[1] > me.voice ? 1.3 : 1))[1];
+    me.voice = voice;
+    now.gap = now.silent > 200 || me.wait > 400 ? Infinity : rate < 3000 ? 15500 : 0;
+    if (out) soften(me, t, out);
+    await limit(now, "audio", voice, 1);
+    await limit(now, "video", Math.max(100, Math.round((me.drain ? me.rate / 2 : me.rate) - voice - 48)), me.scale);
+  }
+
+  async function limit(now, kind, kbps, scale) {
+    const sender = now.pc.getSenders().find(s => s.track && s.track.kind === kind), p = sender && sender.getParameters(), e = p && p.encodings[0];
+    if (!e || (Math.abs(e.maxBitrate / 1000 - kbps) < kbps * .02 && Math.abs((e.scaleResolutionDownBy || 1) - scale) < .001)) return;
+    e.maxBitrate = kbps * 1000;
+    if (kind === "video") e.scaleResolutionDownBy = scale;
+    await sender.setParameters(p);
+  }
+  let pacing = false;
+  setInterval(() => {
+    if (pacing || !want) return;
+    pacing = true;
+    pace().catch(() => { }).then(() => { pacing = false; });
+  }, 100);
+
   let going = 0, hot = null;
-  function show(icon, head, detail, ping, frames, way, actions) {
+  function show(head, detail, ping, frames, way, actions) {
     clearTimeout(going);
     const fresh = bar.hidden || bar.classList.contains("going") || $("head").textContent !== head;
-    $("mark").firstElementChild.setAttribute("d", icon);
     $("head").textContent = head;
     $("detail").textContent = detail;
     $("facts").hidden = !ping;

@@ -32,15 +32,17 @@ namespace CatLink
 
         public void Fills(bool whole) { open = whole; }
 
-        int slides, points, turns;
+        int slides, points, turns, covered;
         bool wasHidden;
+
+        public static volatile uint Invited;
 
         public string Tale
         {
             get
             {
-                string s = "mouse " + slides + " slides, " + points + " places, pointer " + (wasHidden ? "hidden" : "shown") + ", changed " + turns + " times";
-                slides = points = turns = 0;
+                string s = "mouse " + slides + " slides, " + points + " places, pointer " + (wasHidden ? "hidden" : "shown") + ", changed " + turns + " times" + (covered == 0 ? "" : ", " + covered + " clicks stopped because another window was on top");
+                slides = points = turns = covered = 0;
                 return s;
             }
         }
@@ -86,6 +88,7 @@ namespace CatLink
             if (down)
             {
                 if (!Ready || (Whole ? Ctrl && Shift && code == "F9" : KeyMap.Reserved(code, Alt, Ctrl, Shift, Win))) return;
+                if (!Whole && ((Ctrl && code == "KeyV") || (Shift && code == "Insert")) && Native.GetClipboardSequenceNumber() != Invited && Native.CopiedSecret()) return;
                 if (sources == null) held[code] = sources = new HashSet<string>(StringComparer.Ordinal);
                 bool first = sources.Count == 0;
                 bool added = sources.Add(source);
@@ -195,10 +198,17 @@ namespace CatLink
         bool OverWindow()
         {
             Native.Point p;
-            if (Whole || open) return true;
-            if (offClient || !Native.GetCursorPos(out p)) return false;
-            IntPtr under = Native.WindowFromPoint(p);
-            if (under == IntPtr.Zero || Native.GetAncestor(under, 2) != window) return false;
+            if (Whole) return true;
+            if ((!open && offClient) || !Native.GetCursorPos(out p)) return false;
+            IntPtr under = Native.GetAncestor(Native.WindowFromPoint(p), 2);
+            if (under != window)
+            {
+                uint owner;
+                if (open && under != IntPtr.Zero && ((Native.Style(under, -20) & 0x20) != 0 || (Native.GetWindowThreadProcessId(under, out owner) != 0 && owner == process))) return true;
+                covered++;
+                return false;
+            }
+            if (open) return true;
             IntPtr hit;
             IntPtr at = new IntPtr((p.Y << 16) | (p.X & 0xFFFF));
             return Native.SendMessageTimeoutW(window, 0x0084, IntPtr.Zero, at, 2, 60, out hit) != IntPtr.Zero && hit.ToInt64() == 1;

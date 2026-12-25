@@ -13,7 +13,7 @@ namespace CatLink
         IntPtr me;
         Size shape = new Size(16, 9);
         bool full = true, relative, over, live;
-        string words = "Getting the picture";
+        string words = "Loading the picture";
 
         public event Action<bool> Fronted;
         public event Action<int, int, bool, bool> Pointed;
@@ -183,7 +183,7 @@ namespace CatLink
         {
             e.Graphics.Clear(Color.Black);
             using (Font f = new Font("Segoe UI", 16 * Scale96, GraphicsUnit.Pixel))
-            using (SolidBrush b = new SolidBrush(Color.FromArgb(0x9A, 0xA3, 0x9A)))
+            using (SolidBrush b = new SolidBrush(Color.FromArgb(0xA6, 0xA6, 0xA6)))
             using (StringFormat s = new StringFormat())
             {
                 s.Alignment = s.LineAlignment = StringAlignment.Center;

@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -8,16 +9,17 @@ using System.Windows;
 
 [assembly: AssemblyTitle("Cat Link")]
 [assembly: AssemblyProduct("Cat Link")]
-[assembly: AssemblyVersion("2.2.0.0")]
-[assembly: AssemblyFileVersion("2.2.0.0")]
-[assembly: AssemblyInformationalVersion("2.2.0")]
+[assembly: AssemblyVersion("2.3.0.0")]
+[assembly: AssemblyFileVersion("2.3.0.0")]
+[assembly: AssemblyInformationalVersion("2.3.0")]
+[assembly: DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
 [assembly: TargetFramework(".NETFramework,Version=v4.8", FrameworkDisplayName = ".NET Framework 4.8")]
 
 namespace CatLink
 {
     static class Program
     {
-        public const string Version = "2.2.0";
+        public const string Version = "2.3.0";
         public static int ShowMessage;
         static int crashed;
 
@@ -32,6 +34,7 @@ namespace CatLink
         static int Main(string[] args)
         {
             bool first;
+            Native.PreferWindows();
             if (args.Length > 0 && args[0] == "--crashed")
             {
                 Native.MessageBoxW(IntPtr.Zero, "Cat Link ran into a problem and closed. The reason is in \u201CCat Link error.txt\u201D, next to the app.", "Cat Link", 0x10040);
@@ -58,8 +61,10 @@ namespace CatLink
                 Log.Begin("Cat Link " + Version + ", Windows " + Environment.OSVersion.Version);
                 Native.StayFast();
                 Engine.ForgetOld();
+                if (!Settings.Load().Plays) Targets.Begin();
                 ThreadPool.QueueUserWorkItem(delegate { Update.Tidy(); });
                 Works.Open(delegate (object sender, ThreadExceptionEventArgs e) { Crash(e.Exception); });
+                Motion.Pace(Native.Rate(Native.MonitorFromWindow(IntPtr.Zero, 1)));
                 Application app = new Application();
                 app.DispatcherUnhandledException += delegate (object sender, System.Windows.Threading.DispatcherUnhandledExceptionEventArgs e) { Crash(e.Exception); };
                 app.Run(new MainWindow());

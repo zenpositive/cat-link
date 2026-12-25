@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -19,7 +20,7 @@ namespace CatLink
         public uint Process;
         public string Title, Path, Program, Note;
         public Verdict Verdict;
-        public ImageSource Icon;
+        public ImageSource Icon, Shot;
         public bool Whole;
         public string File { get { return Whole ? "whole PC" : System.IO.Path.GetFileName(Path); } }
         public string Named { get { return Whole ? "your whole PC" : Program; } }
@@ -48,7 +49,9 @@ namespace CatLink
         static readonly HashSet<string> agents = Set("claude mingent codex cursor windsurf chatgpt copilot");
         static readonly HashSet<string> browsers = Set("chrome msedge firefox brave opera opera_gx vivaldi arc zen librewolf waterfox thorium chromium tor duckduckgo iexplore mullvadbrowser floorp palemoon seamonkey");
         static readonly HashSet<string> editors = Set("code code-insiders devenv idea64 pycharm64 webstorm64 rider64 clion64 goland64 studio64 sublime_text atom zed notepad++ eclipse arduino");
-        static readonly HashSet<string> social = Set("steam steamwebhelper epicgameslauncher battle.net origin eadesktop galaxyclient ubisoftconnect upc playnite discord telegram whatsapp signal slack teams ms-teams outlook olk thunderbird skype zoom messenger");
+        static readonly HashSet<string> papers = Set("winword excel powerpnt onenote msaccess visio winproj mspub soffice swriter scalc simpress libreoffice wps et wpp acrobat acrord32 foxitpdfreader foxitphantompdf sumatrapdf notepad wordpad obsidian notion evernote onenoteim logseq typora joplin");
+        static readonly HashSet<string> makers = Set("obs64 obs32 streamlabs photoshop illustrator afterfx premiere lightroom gimp blender krita inkscape unity unityhub unrealeditor ue4editor godot robloxstudiobeta rstudio matlab spyder jupyterlab audacity resolve vlc mpc-hc64 mpv qbittorrent utorrent transmission-qt filezilla winmerge onedrive dropbox googledrivefs");
+        static readonly HashSet<string> social = Set("steam steamwebhelper epicgameslauncher battle.net origin eadesktop galaxyclient ubisoftconnect upc playnite discord telegram whatsapp signal slack teams ms-teams outlook olk thunderbird skype zoom messenger winstore.app wechat viber line element-desktop slack zalo threema gmail proton-mail");
         static readonly Dictionary<string, ImageSource> icons = new Dictionary<string, ImageSource>(StringComparer.OrdinalIgnoreCase);
         static readonly Dictionary<string, string> programs = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
@@ -89,11 +92,61 @@ namespace CatLink
             if (agents.Contains(name)) { note = "Blocked. An AI agent can run anything on your PC"; return Verdict.Blocked; }
             if (browsers.Contains(name) || IsBrowser(file)) { note = "They could use every account you\u2019re signed in to"; return Verdict.Careful; }
             if (editors.Contains(name)) { note = "They could open files and run code from it"; return Verdict.Careful; }
+            if (papers.Contains(name) || makers.Contains(name)) { note = "They could open your files with it"; return Verdict.Careful; }
             if (social.Contains(name)) { note = "They could message and buy as you"; return Verdict.Careful; }
             return Verdict.Fine;
         }
 
-        public static List<Target> Open()
+        sealed class Shot
+        {
+            public ImageSource Picture;
+            public int Age;
+        }
+
+        static readonly Dictionary<IntPtr, Shot> shots = new Dictionary<IntPtr, Shot>();
+        const int ShotWide = 248, ShotHigh = 140, ShotsMs = 250;
+
+        static void Picture(List<Target> list)
+        {
+            HashSet<IntPtr> here = new HashSet<IntPtr>();
+            Stopwatch clock = Stopwatch.StartNew();
+            byte[] film = null;
+            using (Camera camera = new Camera())
+                foreach (Target t in list)
+                {
+                    here.Add(t.Window);
+                    if (t.Verdict == Verdict.Blocked) continue;
+                    Shot s;
+                    if (!shots.TryGetValue(t.Window, out s)) shots[t.Window] = s = new Shot();
+                    if (s.Age % 5 != 0) s.Age++;
+                    else if (clock.ElapsedMilliseconds < ShotsMs)
+                    {
+                        s.Age++;
+                        bool black;
+                        if (camera.Take(t.Window, t.Whole, ShotWide, ShotHigh, ref film, out black) && !black)
+                        {
+                            BitmapSource b = BitmapSource.Create(ShotWide, ShotHigh, 96, 96, PixelFormats.Bgr32, null, film, ShotWide * 4);
+                            b.Freeze();
+                            s.Picture = b;
+                        }
+                    }
+                    t.Shot = s.Picture;
+                }
+            foreach (IntPtr old in new List<IntPtr>(shots.Keys)) if (!here.Contains(old)) shots.Remove(old);
+        }
+
+        static Task<List<Target>> early;
+
+        public static void Begin() { early = Task.Factory.StartNew<List<Target>>(delegate { return Open(IntPtr.Zero); }); }
+
+        public static Task<List<Target>> Look(IntPtr home)
+        {
+            Task<List<Target>> t = early;
+            early = null;
+            return t ?? Task.Factory.StartNew<List<Target>>(delegate { return Open(home); });
+        }
+
+        static List<Target> Open(IntPtr home)
         {
             List<Target> list = new List<Target>();
             uint mine = (uint)System.Diagnostics.Process.GetCurrentProcess().Id;
@@ -103,6 +156,8 @@ namespace CatLink
                 if (t != null) list.Add(t);
                 return true;
             }, IntPtr.Zero);
+            list.Add(Target.Pc(home));
+            lock (shots) Picture(list);
             return list;
         }
 
@@ -159,11 +214,11 @@ namespace CatLink
         {
             string name;
             if (path.Length == 0) return "Unknown program";
-            if (programs.TryGetValue(path, out name)) return name;
+            lock (programs) if (programs.TryGetValue(path, out name)) return name;
             try { name = FileVersionInfo.GetVersionInfo(path).FileDescription; } catch (FileNotFoundException) { }
             name = (name ?? "").Trim();
             if (name.Length == 0) name = title.Length <= 32 ? title : Path.GetFileNameWithoutExtension(path);
-            programs[path] = name;
+            lock (programs) programs[path] = name;
             return name;
         }
 
