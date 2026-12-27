@@ -127,19 +127,21 @@ float Planes(float4 at : SV_Position) : SV_Target
             return t;
         }
 
-        public static void Fit(int width, int height, int lines, out int w, out int h)
+        public static void Fit(int width, int height, int lines, Native.Point screen, out int w, out int h)
         {
-            double wide = Math.Round(lines * 16 / 9.0), k = Math.Min(1, Math.Min(wide / width, lines / (double)height));
+            double wide = Math.Round(lines * 16 / 9.0), high = lines;
+            if (screen.X > 0) { wide = Math.Min(wide, screen.X); high = Math.Min(high, screen.Y); }
+            double k = Math.Min(1, Math.Min(wide / width, high / height));
             w = Math.Max(16, (int)Math.Round(width * k) & ~1);
             h = Math.Max(16, (int)Math.Round(height * k) & ~1);
         }
 
-        public void Shape(int width, int height, int lines)
+        public void Shape(int width, int height, int lines, Native.Point screen)
         {
             DropShape();
             SourceWidth = width;
             SourceHeight = height;
-            Fit(width, height, lines, out Width, out Height);
+            Fit(width, height, lines, screen, out Width, out Height);
             last = Texture(width, height, Bgra, 8);
             OnCard = false;
             if (WhyNot == null)

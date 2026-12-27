@@ -12,7 +12,7 @@ namespace CatLink
 
     sealed class Visit : IDisposable
     {
-        const int LateMs = 12000, SilentMs = 6000, AgainMs = 10000, GiveUpMs = 90000, NoteMs = 2600;
+        const int LateMs = 12000, SilentMs = 6000, AgainMs = 10000, FirstMs = 3000, GiveUpMs = 90000, NoteMs = 2600;
 
         readonly string name, id, password;
         readonly Action<Way, string, string> tell;
@@ -31,6 +31,9 @@ namespace CatLink
         int mode, ping, proofs, wrong, tries, ticks;
         long since, heard, greeted, hideAt, proofAt, lostAt, movedAt, far;
         Dictionary<string, string> stats = new Dictionary<string, string>();
+        readonly Recorder box = new Recorder();
+        double fluent, frozen;
+        int seconds;
         Way way;
 
         public Visit(string name, string id, string password, int mode, Rectangle near, Action<Way, string, string> tell, Action<int> keepMode)
@@ -139,6 +142,7 @@ namespace CatLink
                     break;
                 case "stats":
                     stats = Stats.Read(a);
+                    Record();
                     if (Now - far >= 4500)
                     {
                         far = Now;
@@ -162,6 +166,23 @@ namespace CatLink
                     Mention("page: " + Log.Plain(message.Substring(5), 300));
                     break;
             }
+        }
+
+        void Record()
+        {
+            if (way != Way.In || !pictured) return;
+            double fps = Stats.Number(stats, "fps"), arrived = Stats.Number(stats, "arrived"), inside = Stats.Number(stats, "inside"), voice = Stats.Number(stats, "voice"), froze = Stats.Number(stats, "freezes"), rate = Stats.Number(stats, "kbps") / 1000;
+            bool odd = froze > frozen || voice > 150 || inside > 45 || (fluent > 20 && fps < fluent * 0.6);
+            frozen = froze;
+            fluent = fps;
+            box.Count("fps", fps);
+            box.Count("Mb/s", rate);
+            box.Count("ms inside", inside);
+            box.Count("ms to decode", Stats.Number(stats, "cost"));
+            box.Count("sound waits", voice);
+            box.Count("ping", ping);
+            box.Second(Stats.Text(stats, "size") + ", " + fps + " fps of " + arrived + ", " + rate.ToString("0.0") + " Mb/s, " + Stats.Text(stats, "cost") + " ms to decode, " + inside + " ms inside, sound waits " + voice + ", freezes " + froze + ", lost " + Stats.Text(stats, "lost") + ", ping " + ping, odd);
+            if (++seconds % 60 == 0) Log.Say("minute: " + box.Minute());
         }
 
         void Unlink()
@@ -245,7 +266,7 @@ namespace CatLink
             if (!saidAbout)
             {
                 saidAbout = true;
-                Task.Factory.StartNew<string>(About).ContinueWith(delegate (Task<string> t) { Works.Do(delegate { Say("about " + Codec.Text64(t.Result)); Log.Say("this PC: " + t.Result); }); });
+                Task.Factory.StartNew<string>(About).ContinueWith(delegate (Task<string> t) { Works.Do(delegate { Say("about " + Codec.Text64(t.Result + ", clock " + Share.Epoch())); Log.Say("this PC: " + t.Result); }); });
             }
             if (hands.Trouble != null) Mention("hands: " + hands.Trouble);
             Update();
@@ -396,7 +417,7 @@ namespace CatLink
             if (way == Way.Lost)
             {
                 if (now - lostAt > GiveUpMs) { End("Couldn\u2019t reconnect", "Your friend\u2019s PC stopped answering.", Way.Over); return; }
-                if (link == null && now - lostAt > AgainMs * (tries + 1))
+                if (link == null && now - lostAt > FirstMs + AgainMs * tries)
                 {
                     int n = tries + 1;
                     engine.Tell("stop");

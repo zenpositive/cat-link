@@ -9,9 +9,9 @@ using System.Windows;
 
 [assembly: AssemblyTitle("Cat Link")]
 [assembly: AssemblyProduct("Cat Link")]
-[assembly: AssemblyVersion("2.3.0.0")]
-[assembly: AssemblyFileVersion("2.3.0.0")]
-[assembly: AssemblyInformationalVersion("2.3.0")]
+[assembly: AssemblyVersion("2.4.0.0")]
+[assembly: AssemblyFileVersion("2.4.0.0")]
+[assembly: AssemblyInformationalVersion("2.4.0")]
 [assembly: DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
 [assembly: TargetFramework(".NETFramework,Version=v4.8", FrameworkDisplayName = ".NET Framework 4.8")]
 
@@ -19,7 +19,7 @@ namespace CatLink
 {
     static class Program
     {
-        public const string Version = "2.3.0";
+        public const string Version = "2.4.0";
         public static int ShowMessage;
         static int crashed;
 

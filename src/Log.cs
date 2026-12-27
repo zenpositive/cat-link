@@ -7,13 +7,13 @@ namespace CatLink
 {
     static class Log
     {
-        const int Older = 60000, Most = 8000;
+        const int Older = 200000, Most = 800000, RestMs = 10000;
         const string Mark = "======== ";
         static readonly object gate = new object(), disk = new object();
         static readonly string file = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Cat Link log.txt");
         static readonly StringBuilder fresh = new StringBuilder();
         static readonly AutoResetEvent some = new AutoResetEvent(false);
-        static int lines;
+        static int size;
 
         public static void Begin(string title)
         {
@@ -34,7 +34,7 @@ namespace CatLink
                 while (true)
                 {
                     some.WaitOne();
-                    Thread.Sleep(100);
+                    Thread.Sleep(RestMs);
                     Flush();
                 }
             });
@@ -51,13 +51,18 @@ namespace CatLink
             return new string(c);
         }
 
-        public static void Say(string what)
+        public static bool Roomy { get { return size < Most / 2; } }
+
+        public static void Say(string what) { Say(DateTime.Now, what); }
+
+        public static void Say(DateTime at, string what)
         {
-            string line = DateTime.Now.ToString("HH:mm:ss.fff") + "  " + what.Replace("\n", "\r\n              ") + "\r\n";
+            string line = at.ToString("HH:mm:ss.fff") + "  " + what.Replace("\n", "\r\n              ") + "\r\n";
             lock (gate)
             {
-                if (++lines > Most) return;
-                fresh.Append(line);
+                if (size > Most) return;
+                size += line.Length;
+                fresh.Append(size > Most ? at.ToString("HH:mm:ss.fff") + "  the log is full, nothing more gets written\r\n" : line);
             }
             some.Set();
         }

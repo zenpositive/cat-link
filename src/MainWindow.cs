@@ -570,6 +570,7 @@ namespace CatLink
         void ShowLog()
         {
             menu.Shut();
+            Log.Flush();
             string log = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Cat Link log.txt");
             try { if (File.Exists(log)) Process.Start(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"), "/select,\"" + log + "\""); }
             catch (System.ComponentModel.Win32Exception) { }

@@ -164,7 +164,8 @@ namespace CatLink
             line = "reaching";
             lineAt = Now;
             grip.Reset();
-            toPage("line\t" + Text(++lineId));
+            Version theirs;
+            toPage("line\t" + Text(++lineId) + (System.Version.TryParse(FriendVersion, out theirs) && theirs >= new Version(2, 3) ? "\t0" : "\t1"));
         }
 
         void Gone(string uuid)

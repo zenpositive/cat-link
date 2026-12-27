@@ -124,8 +124,8 @@ namespace CatLink
     sealed class Engine
     {
         public const string Host = "https://catlink.invalid/";
-        const string Common = "--autoplay-policy=no-user-gesture-required --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-background-timer-throttling --disable-features=WebRtcHideLocalIpsWithMdns,CalculateNativeWinOcclusion ";
-        public const string Sending = Common + "--force-fieldtrials=WebRTC-ForceSendPlayoutDelay/min_ms:0,max_ms:0/WebRTC-VideoRateControl/alr_probing:true,pacing_factor:2.5/WebRTC-Bwe-ProbingConfiguration/alr_interval:2s,skip_if_est_larger_than_fraction_of_max:2.0/WebRTC-AlrDetectorParameters/bw_usage:1.5/WebRTC-Bwe-TrendlineEstimatorSettings/sort:true,cap:true/";
+        const string Common = "--autoplay-policy=no-user-gesture-required --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-background-timer-throttling --disable-features=WebRtcHideLocalIpsWithMdns,CalculateNativeWinOcclusion,msSmartScreenProtection --host-resolver-rules=\"MAP catlink.invalid 127.0.0.1\" ";
+        public const string Sending = Common + "--force-fieldtrials=WebRTC-ForceSendPlayoutDelay/min_ms:0,max_ms:0/WebRTC-VideoRateControl/pacing_factor:2.5/WebRTC-Video-Pacing/max_delay:1ms/WebRTC-Bwe-ProbingConfiguration/skip_if_est_larger_than_fraction_of_max:0.5/";
         const string Seen = Common + "--disable_direct_composition_video_overlays --disable-accelerated-video-decode";
         public static readonly string[] Watching = { Seen, Seen + " --disable-direct-composition", Seen + " --disable-gpu" };
         const string Vdo = "https://vdo.ninja/";

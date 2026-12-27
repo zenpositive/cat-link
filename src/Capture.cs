@@ -234,7 +234,9 @@ namespace CatLink
         volatile bool stop, sending;
         int turn, sent, skipped, brightest, used, spoken, wrong, rateUsed, rateSent, rateSkipped;
         double due, shown, second, firstDark, alone, compared;
-        double beat, slowest;
+        double beat, slowest, thin;
+        Native.Point screen;
+        volatile bool reshape;
         bool have, fresh, redo, saidDark, seenLight, masked;
         string lastSaid, how = "";
 
@@ -269,6 +271,16 @@ namespace CatLink
         public void Slow(double fps) { slowest = Math.Max(slowest, 1000.0 / fps); }
 
         public void Match(double fps) { beat = 1000.0 / fps; }
+
+        public void Limit(double fps) { thin = fps > 0 ? 1000.0 / fps : 0; }
+
+        public void Screen(int width, int height)
+        {
+            if (width == screen.X && height == screen.Y) return;
+            screen.Y = height;
+            screen.X = width;
+            reshape = true;
+        }
 
         public void Send(bool on)
         {
@@ -371,7 +383,7 @@ namespace CatLink
             if (fresh || redo || shown == 0) g.Prepare();
             fresh = redo = false;
             Ship(g);
-            double pace = Math.Max(beat, slowest);
+            double pace = Math.Max(Math.Max(beat, slowest), thin);
             due = Math.Max(due + pace, now + pace / 4);
             shown = now;
         }
@@ -628,9 +640,10 @@ namespace CatLink
 
         void Use(Graphics3D g, IntPtr texture, int w, int h)
         {
-            if (w != g.SourceWidth || h != g.SourceHeight)
+            if (w != g.SourceWidth || h != g.SourceHeight || reshape)
             {
-                g.Shape(w, h, lines);
+                reshape = false;
+                g.Shape(w, h, lines, screen);
                 Width = w;
                 Height = h;
                 Say("capture: " + (whole ? "screen " : "picture ") + w + "x" + h + ", sending " + g.Width + "x" + g.Height + (g.OnCard ? ", on the graphics card" : ", on the processor (" + g.WhyNot + ")"));

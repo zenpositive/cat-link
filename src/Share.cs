@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
@@ -78,7 +79,9 @@ namespace CatLink
         bool wasAway, dark, good, wrong, over, free;
         Facts before;
         Dictionary<string, string> here, there;
-        string described, verdict, trouble, mute;
+        string described, verdict, trouble, mute, sized;
+        double fluent;
+        readonly Recorder box = new Recorder();
         Stopwatch started;
         Stage said = Stage.Idle;
         Task<Invite> invite = Task.Factory.StartNew<Invite>(Invite.Create);
@@ -104,7 +107,11 @@ namespace CatLink
             };
             session.Changed += Follow;
             session.Reported += Reported;
-            session.Asked += delegate (string name) { this.asked(name); };
+            session.Asked += delegate (string name)
+            {
+                if (capture != null) capture.Screen(0, 0);
+                this.asked(name);
+            };
             onFocus = delegate { Look(); };
             hook = Native.SetWinEventHook(3, 3, IntPtr.Zero, onFocus, 0, 0, 0);
             timer.Interval = 40;
@@ -166,7 +173,7 @@ namespace CatLink
                 f.Bottom = f.Top + lines;
             }
             int width, height, now = ++round;
-            Graphics3D.Fit(Math.Max(1, f.Width), Math.Max(1, f.Height), lines, out width, out height);
+            Graphics3D.Fit(Math.Max(1, f.Width), Math.Max(1, f.Height), lines, new Native.Point(), out width, out height);
             Log.Say("share: " + target.File + ", " + lines + " lines, " + (fps == 0 ? "unlimited" : fps.ToString()) + " fps");
             WindowSource.EveryFrame = free = fps == 0;
             Describe();
@@ -214,7 +221,13 @@ namespace CatLink
         void Heard(string text)
         {
             string[] a = text.Split('\t');
-            if (a[0] == "note") { Log.Say("video: " + Log.Plain(text.Substring(5), 400)); return; }
+            if (a[0] == "note") { Log.Say("video: " + Log.Plain(text.Substring(5), 400)); if (a.Length > 1 && !a[1].StartsWith("frames", StringComparison.Ordinal)) box.Odd(); return; }
+            if (a[0] == "pace" && a.Length == 2)
+            {
+                int most;
+                if (capture != null && int.TryParse(a[1], out most)) capture.Limit(most);
+                return;
+            }
             if (a[0] == "stats")
             {
                 here = Stats.Read(a);
@@ -223,6 +236,7 @@ namespace CatLink
                 session.Relayed = Stats.Text(here, "way") == "relay";
                 string[] size = Stats.Text(here, "size").Split('x');
                 if (size.Length != 2 || !int.TryParse(size[1], out lines)) lines = 0;
+                Record();
                 Publish();
                 return;
             }
@@ -278,7 +292,7 @@ namespace CatLink
             {
                 string words = Log.Plain(Codec.Words(a[1], 300), 300);
                 Log.Say("friend: " + words);
-                if (a[0] == "about" && free) Match(words);
+                if (a[0] == "about") Suit(words);
                 return;
             }
             if (a[0] != "seen" || a.Length < 5 || askedAt == 0) return;
@@ -286,10 +300,17 @@ namespace CatLink
             if (decoded != null) Finish(decoded, real);
         }
 
-        void Match(string about)
+        public static long Epoch() { return (DateTime.UtcNow.Ticks - 621355968000000000) / 10000; }
+
+        void Suit(string about)
         {
-            int end = about.LastIndexOf(" Hz", StringComparison.Ordinal), start = end < 0 ? -1 : about.LastIndexOf(' ', end - 1), rate;
-            if (start < 0 || !int.TryParse(about.Substring(start + 1, end - start - 1), out rate) || rate < 50 || rate > 1000) return;
+            Match m = Regex.Match(about, " screen ([0-9]{3,5})x([0-9]{3,5}) at ([0-9]{2,4}) Hz");
+            Match c = Regex.Match(about, " clock ([0-9]{13})");
+            if (c.Success) Log.Say("clock: your friend's log runs " + ((Epoch() - long.Parse(c.Groups[1].Value) - session.Ping / 2) / 1000.0).ToString("0.00") + " s behind this one");
+            if (!m.Success || capture == null) return;
+            int width = int.Parse(m.Groups[1].Value), height = int.Parse(m.Groups[2].Value), rate = int.Parse(m.Groups[3].Value);
+            if (width >= 320 && height >= 240) capture.Screen(width, height);
+            if (!free || rate < 50 || rate > 1000) return;
             Log.Say("share: unlimited means " + rate + " fps, that's what your friend's screen shows");
             capture.Match(rate);
         }
@@ -309,7 +330,8 @@ namespace CatLink
             if (odd == 1) lookAt = now + 1500;
             else if (wrong) lookAt = now + (++bad < 6 ? 4000 : 30000);
             else lookAt = now + (reports == 0 ? 20000 : 60000);
-            Write(decoded, real, took);
+            if (verdict != was || wrong) Write(decoded, real, took);
+            else reports++;
             if (verdict != was) Publish();
         }
 
@@ -352,7 +374,7 @@ namespace CatLink
             if (a != null)
             {
                 s.Append("3 encoded   " + Stats.Text(a, "codec") + " " + Stats.Text(a, "size") + ", " + Stats.Text(a, "fps") + " a second of " + Stats.Text(a, "given") + ", " + Stats.Text(a, "kbps") + " kb/s, " + Stats.Text(a, "cost") + " ms each, quality " + Stats.Text(a, "quality") + ", held back by " + Stats.Text(a, "held") + ", whole pictures " + Stats.Text(a, "whole") + "\n");
-                s.Append("4 trip      " + Stats.Text(a, "way") + " (" + Stats.Text(a, "here") + " to " + Stats.Text(a, "there") + "; friend offered " + Stats.Text(a, "offers") + "), ping " + session.Ping + ", line " + Stats.Text(a, "trip") + " ms, room for " + Stats.Text(a, "room") + " kb/s, lost " + Stats.Text(a, "lost") + "%, sent again " + Stats.Text(a, "again") + "\n");
+                s.Append("4 trip      " + Stats.Text(a, "way") + " (" + Stats.Text(a, "here") + " to " + Stats.Text(a, "there") + "; friend offered " + Stats.Text(a, "offers") + "), ping " + session.Ping + ", line " + Stats.Text(a, "trip") + " ms, " + Limit(a) + ", lost " + Stats.Text(a, "lost") + "%, sent again " + Stats.Text(a, "again") + "\n");
             }
             s.Append(b == null ? "5 arrived   not known\n" : "5 arrived   " + Stats.Text(b, "arrived") + " a second, played " + Stats.Text(b, "fps") + ", dropped " + Stats.Text(b, "dropped") + ", " + Stats.Text(b, "kbps") + " kb/s, " + Stats.Text(b, "cost") + " ms each, waits " + Stats.Text(b, "waits") + " ms, " + Stats.Text(b, "inside") + " ms inside, sound waits " + Stats.Text(b, "voice") + " ms, asked again " + Stats.Text(b, "again") + ", new picture asked " + Stats.Text(b, "asked") + ", freezes " + Stats.Text(b, "freezes") + "\n");
             s.Append(decoded == null ? "6 decoded   no answer\n" : "6 decoded   light " + decoded.Most + ", average " + decoded.Average + " (sent " + (f == null ? 0 : Math.Max(0, (f.After - 16) * 255 / 219)) + "), took " + took + " ms\n");
@@ -367,6 +389,12 @@ namespace CatLink
             Log.Say(s.ToString());
         }
 
+        static string Limit(Dictionary<string, string> a)
+        {
+            int wall = (int)Stats.Number(a, "wall");
+            return wall == 0 ? "line never full" : "line full at " + wall + " kb/s";
+        }
+
         static string Row(string cells, int row)
         {
             Sketch s = new Sketch();
@@ -374,13 +402,32 @@ namespace CatLink
             return s.Row(row);
         }
 
+        void Record()
+        {
+            if (session.Stage != Stage.Together || capture == null) return;
+            Dictionary<string, string> a = here, b = there;
+            Facts f = capture.Facts;
+            double fps = Stats.Number(a, "fps"), given = Stats.Number(a, "given"), rate = Stats.Number(a, "kbps") / 1000, allowed = Stats.Number(a, "allowed") / 1000, queue = Stats.Number(a, "queue");
+            string size = Stats.Text(a, "size");
+            bool odd = size != sized || queue > 80 || Stats.Number(a, "lost") > 2 || (given > 20 && (fps < given * 0.5 || fps < fluent * 0.6));
+            sized = size;
+            fluent = fps;
+            box.Count("fps", fps);
+            box.Count("Mb/s", rate);
+            box.Count("allowed", allowed);
+            box.Count("quality", Stats.Number(a, "quality"));
+            box.Count("ms to encode", Stats.Number(a, "cost"));
+            box.Count("queue", queue);
+            box.Count("ping", session.Ping);
+            box.Second(size + ", " + fps + " of " + given + " fps, " + (f == null ? "" : f.New + " grabbed, ") + rate.ToString("0.0") + " of " + allowed.ToString("0.0") + " Mb/s, quality " + Stats.Text(a, "quality") + ", " + Stats.Text(a, "cost") + " ms each, queue " + queue + ", ping " + session.Ping
+                + ", lost " + Stats.Text(a, "lost") + "%, whole " + Stats.Text(a, "whole") + (b == null ? "" : ", friend " + Stats.Text(b, "fps") + " fps, " + Stats.Text(b, "inside") + " ms inside, freezes " + Stats.Text(b, "freezes")), odd);
+        }
+
         void Tally()
         {
-            Facts f = capture.Facts;
-            Dictionary<string, string> a = here, b = there;
-            if (a == null) return;
-            Log.Say("video: " + Stats.Text(a, "fps") + " fps, " + Stats.Text(a, "kbps") + " kb/s, " + Stats.Text(a, "codec") + ", " + Stats.Text(a, "cost") + " ms each, " + Stats.Text(a, "way") + ", lost " + Stats.Text(a, "lost") + "%, ping " + session.Ping + ", held back by " + Stats.Text(a, "held") + ", quality " + Stats.Text(a, "quality") + ", room for " + Stats.Text(a, "room") + " kb/s, allowed " + Stats.Text(a, "allowed") + ", queue " + Stats.Text(a, "queue") + " ms, " + Stats.Text(a, "size")
-                + (f == null ? "" : ", grabbed " + f.New + " a second, average " + f.Average + " to " + f.After) + (b == null ? "" : ", friend plays " + Stats.Text(b, "fps") + ", drops " + Stats.Text(b, "dropped") + ", " + Stats.Text(b, "inside") + " ms inside") + ", " + pilot.Tale);
+            string sum = box.Minute();
+            if (sum.Length == 0) return;
+            Log.Say("minute: " + sum + ", " + Stats.Text(here, "size") + ", " + Stats.Text(here, "codec") + ", " + Stats.Text(here, "way") + ", " + Limit(here) + ", held back by " + Stats.Text(here, "held") + (there == null ? "" : ", friend plays " + Stats.Text(there, "fps") + ", " + Stats.Text(there, "inside") + " ms inside, sound waits " + Stats.Text(there, "voice") + " ms, freezes " + Stats.Text(there, "freezes")) + ", " + pilot.Tale);
         }
 
         public void UsePad(Dictionary<string, string> pad)
@@ -438,12 +485,14 @@ namespace CatLink
         {
             if (session.Stage != said)
             {
+                if (said == Stage.Together) Tally();
                 if (said == Stage.Together) Log.Say("share: together for " + (togetherAt == 0 ? 0 : (Clock - togetherAt) / 1000) + " s, last verdict: " + (verdict ?? "none"));
                 said = session.Stage;
                 Log.Say("share: " + said + (said == Stage.Together ? " with Cat Link " + Log.Plain(session.FriendVersion, 20) : ""));
             }
             bool together = session.Stage == Stage.Together;
             if (!together) Forget();
+            if (!together && capture != null) capture.Limit(0);
             if (session.Stage == Stage.Idle) Quiet();
             else
             {
@@ -484,7 +533,7 @@ namespace CatLink
             {
                 session.SetSize(capture.Width, capture.Height);
                 Wonder();
-                if (ticks % 250 == 0) Tally();
+                if (ticks % 1500 == 0) Tally();
             }
             if (ticks % 25 == 0) engine.Tell("stats");
             string silence = sound == null ? null : sound.Problem;
